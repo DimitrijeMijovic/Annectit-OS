@@ -12,6 +12,7 @@ export default function ClientsPage() {
 
   const [clients, setClients] = useState<any[]>([]);
   const [status, setStatus] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
     company_name: '',
     country: '',
@@ -27,20 +28,27 @@ export default function ClientsPage() {
   }
 
   useEffect(() => { loadData(); }, []);
+  function startEdit(c: any) {
+    setEditingId(c.id);
+    setForm({ company_name: c.company_name || "", country: c.country || "", contact_person: c.contact_person || "", email: c.email || "", phone: c.phone || "", vat_number: c.vat_number || "" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   async function handleDeleteRow(id: string) { if (!window.confirm(tx("Obrisati zapis?", "Delete record?"))) return; await supabase.from("clients").delete().eq("id", id); loadData(); }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const { error } = await supabase.from('clients').insert({
+    const payload = {
       company_name: form.company_name.trim(),
       country: form.country.trim() || null,
       contact_person: form.contact_person.trim() || null,
       email: form.email.trim() || null,
       phone: form.phone.trim() || null,
       vat_number: form.vat_number.trim() || null,
-    });
+    };
+    const { error } = editingId ? await supabase.from('clients').update(payload).eq('id', editingId) : await supabase.from('clients').insert(payload);
     if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
     setStatus(tx('Klijent dodat u bazu.', 'Client added to database.'));
+    setEditingId(null);
     setForm({ company_name: '', country: '', contact_person: '', email: '', phone: '', vat_number: '' });
     loadData();
   }
@@ -64,7 +72,7 @@ export default function ClientsPage() {
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('PIB / VAT broj', 'VAT / Tax ID')}</label><input value={form.vat_number} onChange={(e) => setForm({ ...form, vat_number: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
         </div>
         <div className="flex justify-end">
-          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{tx('Sačuvaj klijenta', 'Save Client')}</button>
+          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('Sačuvaj klijenta', 'Save Client')}</button>
         </div>
       </form>
 
@@ -86,7 +94,7 @@ export default function ClientsPage() {
                 <td className="px-4 py-3 font-semibold">{c.company_name}</td>
                 <td className="px-4 py-3">{c.country || '-'}</td>
                 <td className="px-4 py-3">{c.contact_person || '-'}</td>
-                <td className="px-4 py-3 text-xs">{c.email || '-'} · {c.phone || '-'}</td><td className="px-4 py-3 text-right"><button type="button" onClick={() => handleDeleteRow(c.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
+                <td className="px-4 py-3 text-xs">{c.email || '-'} · {c.phone || '-'}</td><td className="px-4 py-3 text-right space-x-2"><button type="button" onClick={() => startEdit(c)} className="px-2 py-1 rounded border text-xs font-medium">{tx('Izmijeni', 'Edit')}</button><button type="button" onClick={() => handleDeleteRow(c.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
               </tr>
             ))}
           </tbody>

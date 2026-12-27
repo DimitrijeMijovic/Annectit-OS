@@ -12,6 +12,7 @@ export default function FactoriesPage() {
 
   const [factories, setFactories] = useState<any[]>([]);
   const [status, setStatus] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
     factory_name: '',
     country: 'China',
@@ -30,11 +31,16 @@ export default function FactoriesPage() {
   }
 
   useEffect(() => { loadData(); }, []);
+  function startEdit(f: any) {
+    setEditingId(f.id);
+    setForm({ factory_name: f.factory_name || "", country: f.country || "", city: f.city || "", product_category: f.product_category || "", contact_person: f.contact_person || "", email: f.email || "", phone: f.phone || "", wechat_whatsapp: f.wechat_whatsapp || "", website: f.website || "" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   async function handleDeleteRow(id: string) { if (!window.confirm(tx("Obrisati zapis?", "Delete record?"))) return; await supabase.from("factories").delete().eq("id", id); loadData(); }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const { error } = await supabase.from('factories').insert({
+    const payload = {
       factory_name: form.factory_name.trim(),
       country: form.country.trim() || null,
       city: form.city.trim() || null,
@@ -44,9 +50,11 @@ export default function FactoriesPage() {
       phone: form.phone.trim() || null,
       wechat_whatsapp: form.wechat_whatsapp.trim() || null,
       website: form.website.trim() || null,
-    });
+    };
+    const { error } = editingId ? await supabase.from('factories').update(payload).eq('id', editingId) : await supabase.from('factories').insert(payload);
     if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
     setStatus(tx('Fabrika dodata u bazu.', 'Factory added to database.'));
+    setEditingId(null);
     setForm({ factory_name: '', country: 'China', city: '', product_category: '', contact_person: '', email: '', phone: '', wechat_whatsapp: '', website: '' });
     loadData();
   }
@@ -73,7 +81,7 @@ export default function FactoriesPage() {
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Web sajt', 'Website')}</label><input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
         </div>
         <div className="flex justify-end">
-          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{tx('Sačuvaj fabriku', 'Save Factory')}</button>
+          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('Sačuvaj fabriku', 'Save Factory')}</button>
         </div>
       </form>
 
@@ -95,7 +103,7 @@ export default function FactoriesPage() {
                 <td className="px-4 py-3 font-semibold">{f.factory_name}</td>
                 <td className="px-4 py-3">{f.city ? `${f.city}, ` : ''}{f.country || '-'}</td>
                 <td className="px-4 py-3">{f.product_category || '-'}</td>
-                <td className="px-4 py-3 text-xs">{f.email || '-'} · {f.phone || f.wechat_whatsapp || '-'}</td><td className="px-4 py-3 text-right"><button type="button" onClick={() => handleDeleteRow(f.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
+                <td className="px-4 py-3 text-xs">{f.email || '-'} · {f.phone || f.wechat_whatsapp || '-'}</td><td className="px-4 py-3 text-right space-x-2"><button type="button" onClick={() => startEdit(f)} className="px-2 py-1 rounded border text-xs font-medium">{tx('Izmijeni', 'Edit')}</button><button type="button" onClick={() => handleDeleteRow(f.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
               </tr>
             ))}
           </tbody>

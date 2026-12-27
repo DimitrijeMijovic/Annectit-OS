@@ -63,6 +63,7 @@ export default function BoqPage() {
   const [showForm, setShowForm] = useState(true);
   const [form, setForm] = useState(emptyForm);
   const [status, setStatus] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   async function loadData() {
     const [{ data: pData }, { data: bData }] = await Promise.all([
@@ -74,6 +75,19 @@ export default function BoqPage() {
   }
 
   useEffect(() => { loadData(); }, []);
+  function startEdit(it: BoqItem) {
+    setEditingId(it.id);
+    setShowForm(true);
+    setForm({
+      project_id: it.project_id || "", annectit_item_code: it.annectit_item_code || "", client_ref_code: it.client_ref_code || "",
+      product_group: it.product_group || "", sourcing_zone: it.sourcing_zone || "CHINA", rag_status: it.rag_status || "AMBER",
+      unit: it.unit || "m2", boq_qty: it.boq_qty != null ? String(it.boq_qty) : "", waste_pct: it.waste_pct != null ? String(it.waste_pct) : "5",
+      required_certs: it.required_certs || "", hs_code: it.hs_code || "", client_confirmed: Boolean(it.client_confirmed),
+      description: it.description || "", tech_spec: it.tech_spec || "", audit_blockers: it.audit_blockers || "",
+      boq_errors: it.boq_errors || "", pm_ve_notes: it.pm_ve_notes || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   async function handleDeleteRow(id: string) { if (!window.confirm(tx("Obrisati zapis?", "Delete record?"))) return; await supabase.from("boq_items").delete().eq("id", id); loadData(); }
 
   async function handleSubmit(e: FormEvent) {
@@ -82,7 +96,7 @@ export default function BoqPage() {
     const waste = Number(form.waste_pct || 0);
     const orderQty = Number((qty * (1 + waste / 100)).toFixed(2));
 
-    const { error } = await supabase.from('boq_items').insert({
+    const payload = {
       project_id: form.project_id || null,
       annectit_item_code: form.annectit_item_code.trim(),
       client_ref_code: form.client_ref_code.trim() || null,
@@ -101,13 +115,15 @@ export default function BoqPage() {
       audit_blockers: form.audit_blockers.trim() || null,
       boq_errors: form.boq_errors.trim() || null,
       pm_ve_notes: form.pm_ve_notes.trim() || null,
-    });
+    };
+    const { error } = editingId ? await supabase.from('boq_items').update(payload).eq('id', editingId) : await supabase.from('boq_items').insert(payload);
 
     if (error) {
       setStatus(`${tx('Greška', 'Error')}: ${error.message}`);
       return;
     }
     setStatus(tx('BOQ stavka uspješno sačuvana.', 'BOQ item saved successfully.'));
+    setEditingId(null);
     setForm(emptyForm);
     loadData();
   }
@@ -222,7 +238,7 @@ export default function BoqPage() {
           </div>
 
           <div className="flex justify-end">
-            <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{tx('Sačuvaj stavku', 'Save Item')}</button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('Sačuvaj stavku', 'Save Item')}</button>
           </div>
         </form>
       )}
@@ -253,7 +269,7 @@ export default function BoqPage() {
                     {it.rag_status || 'AMBER'}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-xs text-red-600">{it.audit_blockers || '-'}</td><td className="px-4 py-3 text-right"><button type="button" onClick={() => handleDeleteRow(it.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
+                <td className="px-4 py-3 text-xs text-red-600">{it.audit_blockers || '-'}</td><td className="px-4 py-3 text-right space-x-2"><button type="button" onClick={() => startEdit(it)} className="px-2 py-1 rounded border text-xs font-medium">{tx('Izmijeni', 'Edit')}</button><button type="button" onClick={() => handleDeleteRow(it.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
               </tr>
             ))}
           </tbody>
