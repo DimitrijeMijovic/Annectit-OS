@@ -18,13 +18,23 @@ interface Project {
 }
 
 const emptyForm = {
-  project_code: '',
   project_name: '',
   destination_country: 'UK',
   incoterms: 'DDP',
   currency: 'EUR',
   target_budget: '',
 };
+
+function previewCountryCode(val: string): string {
+  const raw = (val || '').replace(/[^A-Za-z]/g, '').toUpperCase();
+  if (raw === 'UK' || raw === 'GB' || raw.includes('UNITEDKINGDOM')) return 'UK';
+  if (raw === 'ME' || raw === 'CG' || raw.includes('MONTENEGRO') || raw.includes('CRNAGORA')) return 'ME';
+  if (raw === 'RS' || raw.includes('SERBIA') || raw.includes('SRBIJA')) return 'RS';
+  if (raw === 'AE' || raw === 'UAE' || raw.includes('DUBAI') || raw.includes('EMIRAT')) return 'AE';
+  if (raw === 'PL' || raw.includes('POLAND') || raw.includes('POLJSKA')) return 'PL';
+  if (raw === 'GR' || raw.includes('GREECE') || raw.includes('GRCKA')) return 'GR';
+  return raw.length >= 2 ? raw.slice(0, 2) : 'GL';
+}
 
 export default function ProjectsPage() {
   const supabase = createClient();
@@ -34,6 +44,7 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingCode, setEditingCode] = useState<string>('');
   const [status, setStatus] = useState('');
 
   async function loadProjects() {
@@ -46,7 +57,6 @@ export default function ProjectsPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const payload = {
-      project_code: form.project_code.trim(),
       project_name: form.project_name.trim(),
       destination_country: form.destination_country.trim() || null,
       incoterms: form.incoterms.trim() || 'DDP',
@@ -57,12 +67,17 @@ export default function ProjectsPage() {
     if (editingId) {
       const { error } = await supabase.from('projects').update(payload).eq('id', editingId);
       if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
-      setStatus(tx('Projekat ažuriran.', 'Project updated.'));
+      setStatus(tx(`Projekat ${editingCode} ažuriran.`, `Project ${editingCode} updated.`));
       setEditingId(null);
+      setEditingCode('');
     } else {
-      const { error } = await supabase.from('projects').insert({ ...payload, current_gate: 'G0', overall_rag: 'AMBER' });
+      const { data, error } = await supabase
+        .from('projects')
+        .insert({ ...payload, project_code: 'AUTO', current_gate: 'G0', overall_rag: 'AMBER' })
+        .select('project_code')
+        .single();
       if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
-      setStatus(tx('Projekat kreiran.', 'Project created.'));
+      setStatus(tx(`Projekat kreiran sa šifrom: ${data.project_code}`, `Project created with code: ${data.project_code}`));
     }
     setForm(emptyForm);
     loadProjects();
@@ -70,8 +85,8 @@ export default function ProjectsPage() {
 
   function startEdit(p: Project) {
     setEditingId(p.id);
+    setEditingCode(p.project_code);
     setForm({
-      project_code: p.project_code || '',
       project_name: p.project_name || '',
       destination_country: p.destination_country || '',
       incoterms: p.incoterms || 'DDP',
@@ -82,16 +97,20 @@ export default function ProjectsPage() {
   }
 
   async function handleDelete(p: Project) {
-    const ok = window.confirm(tx(`Obrisati projekat ${p.project_code} (${p.project_name})?`, `Delete project ${p.project_code} (${p.project_name})?`));
+    const ok = window.confirm(tx(`Obrisati projekat ${p.project_code} (${p.project_name})? Šifra se neće ponovo koristiti.`, `Delete project ${p.project_code} (${p.project_name})? The code will never be reused.`));
     if (!ok) return;
     const { error } = await supabase.from('projects').delete().eq('id', p.id);
     if (error) {
-      setStatus(`${tx('Brisanje blokirano (postoje povezani zapisi ili RLS)', 'Delete blocked (linked records or RLS)')}: ${error.message}`);
+      setStatus(`${tx('Brisanje blokirano (povezani zapisi ili RLS)', 'Delete blocked (linked records or RLS)')}: ${error.message}`);
       return;
     }
-    setStatus(tx('Projekat obrisan.', 'Project deleted.'));
+    setStatus(tx(`Projekat ${p.project_code} obrisan.`, `Project ${p.project_code} deleted.`));
     loadProjects();
   }
+
+  const codePreview = editingId
+    ? editingCode
+    : `ANN-${new Date().getFullYear()}-${previewCountryCode(form.destination_country)}-AUTO`;
 
   return (
     <div className="space-y-6">
@@ -105,16 +124,40 @@ export default function ProjectsPage() {
       <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div className="font-semibold text-sm">{editingId ? tx('Izmjena projekta', 'Edit Project') : tx('Novi projekat', 'New Project')}</div>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra projekta', 'Project Code')}</label><input required value={form.project_code} onChange={(e) => setForm({ ...form, project_code: e.target.value })} placeholder="PRJ-2026-001" className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Naziv projekta', 'Project Name')}</label><input required value={form.project_name} onChange={(e) => setForm({ ...form, project_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Destinacija', 'Destination Country')}</label><input value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Incoterms</label><input value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Ciljni budžet', 'Target Budget')}</label><input type="number" value={form.target_budget} onChange={(e) => setForm({ ...form, target_budget: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra projekta (automatski)', 'Project Code (Auto)')}</label>
+            <input readOnly value={codePreview} className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 font-mono text-slate-600" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Naziv projekta', 'Project Name')}</label>
+            <input required value={form.project_name} onChange={(e) => setForm({ ...form, project_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Destinacija (država)', 'Destination Country')}</label>
+            <input value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms</label>
+            <input value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label>
+            <input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Ciljni budžet', 'Target Budget')}</label>
+            <input type="number" value={form.target_budget} onChange={(e) => setForm({ ...form, target_budget: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
         </div>
         <div className="flex gap-2 justify-end">
-          {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); }} className="px-4 py-2 rounded-lg border text-sm">{tx('Otkaži', 'Cancel')}</button>}
-          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('+ Kreiraj projekat', '+ Create Project')}</button>
+          {editingId && (
+            <button type="button" onClick={() => { setEditingId(null); setEditingCode(''); setForm(emptyForm); }} className="px-4 py-2 rounded-lg border text-sm">
+              {tx('Otkaži', 'Cancel')}
+            </button>
+          )}
+          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">
+            {editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('+ Kreiraj projekat', '+ Create Project')}
+          </button>
         </div>
       </form>
 
