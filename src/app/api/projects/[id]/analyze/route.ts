@@ -154,41 +154,6 @@ Return ONLY valid JSON matching this exact schema:
 
     return NextResponse.json({ report: savedReport, rfiCount: rfis.length, hasRedRfi });
   } catch (err) {
-    
-    // === SEKUNDARNI AI CROSS-CHECK PROLAZ (INDEPENDENT QA VERIFIER) ===
-    try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (apiKey && typeof analysis === "object" && analysis !== null) {
-        const verifyPrompt = `You are an Independent Senior QA Auditor (Maker-Checker Tier 2) for Annectit Development FZCO.
-Audit the following Tier-1 AI Technical Audit JSON for omissions or errors:
-1. Missing or inconsistent units of measure (m2, m3, kom, set, kg, ml).
-2. Missing mandatory destination certificates (CE, EN, BS, WRAS, PAS24, UKCA, FSC).
-3. Unflagged BOQ quantity/specification gaps or hidden commercial risks.
-Return ONLY valid JSON: { "verified": boolean, "confidence_score": number, "missed_items": string[], "unit_or_spec_warnings": string[], "cert_gaps": string[], "qa_recommendation": "APPROVE" | "REVIEW_REQUIRED" | "REJECT" }.
-Tier-1 Audit JSON:
-${JSON.stringify(analysis).slice(0, 18000)}`;
-
-        const vRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: verifyPrompt }] }],
-              generationConfig: { responseMimeType: "application/json" }
-            })
-          }
-        );
-        const vJson = await vRes.json();
-        const vText = vJson?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (vText) {
-          analysis.qa_cross_check = JSON.parse(vText);
-        }
-      }
-    } catch (e) {
-      console.error("QA Cross-Check error:", e);
-    }
-
     return NextResponse.json({ error: `Greška AI Audita: ${String(err)}` }, { status: 500 });
   }
 }
