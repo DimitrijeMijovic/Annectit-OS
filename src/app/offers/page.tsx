@@ -59,7 +59,7 @@ export default function UnifiedOffersPage() {
   const [loadingPdf, setLoadingPdf] = useState(false);
 
   const [form, setForm] = useState({
-    offer_code: 'OFF-2026-001',
+    offer_code: 'AUTO',
     project_id: '',
     incoterms: 'DDP',
     currency: 'EUR',
@@ -254,6 +254,7 @@ export default function UnifiedOffersPage() {
       valid_until: form.valid_until || null,
       delivery_buffer_days: 14,
       factory_scrub_verified: true,
+      items_json: items,
       include_in_budget: form.include_in_budget,
       status: 'DRAFT',
     });
@@ -324,7 +325,7 @@ export default function UnifiedOffersPage() {
         )}
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra ponude', 'Offer Code')}</label><input required value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra ponude', 'Offer Code')}</label><input readOnly value={form.offer_code === 'AUTO' ? `OFF-${new Date().getFullYear()}-AUTO` : form.offer_code} className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 font-mono text-slate-600" /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Projekat', 'Project')}</label><select value={form.project_id} onChange={(e) => { const p = projects.find((x) => x.id === e.target.value); setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms }); }} className="w-full border rounded-lg px-3 py-2 text-sm"><option value="">{tx('-- Opciono --', '-- Optional --')}</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}</select></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta ponude', 'Offer Currency')}</label><select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">{CURRENCIES_TOP10.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Važi do', 'Valid Until')}</label><input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
@@ -408,13 +409,13 @@ export default function UnifiedOffersPage() {
         <div className="p-4 border-b font-semibold text-sm">{tx('Arhiva sačuvanih ponuda', 'Saved Offers Archive')}</div>
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-            <tr><th className="px-4 py-2">{tx('Šifra', 'Code')}</th><th className="px-4 py-2">Landed Cost</th><th className="px-4 py-2">{tx('Bez PDV', 'EX VAT')}</th><th className="px-4 py-2">{tx('Sa PDV', 'INC VAT')}</th><th className="px-4 py-2">{tx('Marža', 'Margin')}</th></tr>
+            <tr><th className="px-4 py-2">{tx('Šifra', 'Code')}</th><th className="px-4 py-2">Landed Cost</th><th className="px-4 py-2">{tx('Bez PDV', 'EX VAT')}</th><th className="px-4 py-2">{tx('Sa PDV', 'INC VAT')}</th><th className="px-4 py-2">{tx('Marža', 'Margin')}</th><th className="px-4 py-2 text-right">{tx('Akcija', 'Action')}</th></tr>
           </thead>
           <tbody className="divide-y">
             {offers.length === 0 ? (
               <tr><td colSpan={5} className="px-4 py-5 text-center text-slate-400">{tx('Nema sačuvanih ponuda.', 'No saved offers.')}</td></tr>
             ) : offers.map((o) => (
-              <tr key={o.id}><td className="px-4 py-2 font-medium">{o.offer_code}</td><td className="px-4 py-2">{o.internal_landed_cost?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2 font-semibold">{o.subtotal_ex_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.total_inc_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.margin_pct ? `${o.margin_pct}%` : '-'}</td></tr>
+              <tr key={o.id}><td className="px-4 py-2 font-medium">{o.offer_code}</td><td className="px-4 py-2">{o.internal_landed_cost?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2 font-semibold">{o.subtotal_ex_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.total_inc_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.margin_pct ? `${o.margin_pct}%` : '-'}</td><td className="px-4 py-2 text-right"><button type="button" onClick={() => { setItems(Array.isArray((o as any).items_json) ? (o as any).items_json : []); setForm((f) => ({ ...f, offer_code: o.offer_code, currency: o.currency || f.currency, incoterms: o.incoterms || f.incoterms, margin_pct: String(o.margin_pct ?? f.margin_pct) })); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-2.5 py-1 rounded border text-xs font-medium">{tx('Učitaj', 'Load')}</button></td></tr>
             ))}
           </tbody>
         </table>

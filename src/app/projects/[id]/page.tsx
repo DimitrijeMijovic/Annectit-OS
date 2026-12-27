@@ -114,6 +114,18 @@ export default function ProjectDetailPage() {
   }
   const infoBudget = projectOffers.filter((o) => o.include_in_budget !== false).reduce((sum, o) => sum + Number(o.subtotal_ex_vat || 0), 0);
 
+  async function downloadDoc(d: any) {
+    const { data, error } = await supabase.storage.from("project-docs").createSignedUrl(d.file_path, 60);
+    if (error || !data?.signedUrl) { setStatus(tx("Greška pri preuzimanju.", "Download error.")); return; }
+    window.open(data.signedUrl, "_blank");
+  }
+  async function deleteDoc(d: any) {
+    if (!window.confirm(tx(`Obrisati dokument ${d.file_name}?`, `Delete document ${d.file_name}?`))) return;
+    await supabase.storage.from("project-docs").remove([d.file_path]);
+    await supabase.from("project_documents").delete().eq("id", d.id);
+    loadAll();
+  }
+
   async function toggleRfiResolved(rfi: any) {
     const next = rfi.status === 'RESOLVED' ? 'OPEN' : 'RESOLVED';
     await supabase.from('project_rfis').update({ status: next }).eq('id', rfi.id);
@@ -200,13 +212,13 @@ export default function ProjectDetailPage() {
           <p className="text-xs text-slate-500">{tx('Napomena za DWG: .dwg fajl se čuva u privatnoj arhivi; za tehnički audit crteža priložite i njegov PDF izvoz.', 'DWG Note: .dwg files are stored in the private archive; attach a PDF export for AI technical audit.')}</p>
           <table className="w-full text-sm text-left border-t">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr><th className="px-3 py-2">{tx('Naziv fajla', 'File Name')}</th><th className="px-3 py-2">{tx('Tip', 'Type')}</th><th className="px-3 py-2">{tx('Format', 'Format')}</th></tr>
+              <tr><th className="px-3 py-2">{tx('Naziv fajla', 'File Name')}</th><th className="px-3 py-2">{tx('Tip', 'Type')}</th><th className="px-3 py-2">{tx('Format', 'Format')}</th><th className="px-3 py-2 text-right">{tx('Akcije', 'Actions')}</th></tr>
             </thead>
             <tbody className="divide-y">
               {docs.length === 0 ? (
                 <tr><td colSpan={3} className="px-3 py-5 text-center text-slate-400">{tx('Nema učitanih dokumenata.', 'No documents uploaded.')}</td></tr>
               ) : docs.map((d) => (
-                <tr key={d.id}><td className="px-3 py-2 font-medium">{d.file_name}</td><td className="px-3 py-2">{d.doc_type}</td><td className="px-3 py-2 uppercase text-xs font-mono">{d.file_ext}</td></tr>
+                <tr key={d.id}><td className="px-3 py-2 font-medium">{d.file_name}</td><td className="px-3 py-2">{d.doc_type}</td><td className="px-3 py-2 uppercase text-xs font-mono">{d.file_ext}</td><td className="px-3 py-2 text-right space-x-2"><button type="button" onClick={() => downloadDoc(d)} className="px-2 py-1 rounded border text-xs font-medium">{tx('Preuzmi', 'Download')}</button><button type="button" onClick={() => deleteDoc(d)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td></tr>
               ))}
             </tbody>
           </table>

@@ -74,6 +74,7 @@ export default function BoqPage() {
   }
 
   useEffect(() => { loadData(); }, []);
+  async function handleDeleteRow(id: string) { if (!window.confirm(tx("Obrisati zapis?", "Delete record?"))) return; await supabase.from("boq_items").delete().eq("id", id); loadData(); }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -235,7 +236,7 @@ export default function BoqPage() {
               <th className="px-4 py-3">{tx('Zona', 'Zone')}</th>
               <th className="px-4 py-3">{tx('Količina (Order)', 'Order Qty')}</th>
               <th className="px-4 py-3">RAG</th>
-              <th className="px-4 py-3">{tx('Blokeri', 'Blockers')}</th>
+              <th className="px-4 py-3">{tx('Blokeri', 'Blockers')}</th><th className="px-4 py-3 text-right">{tx('Akcija', 'Action')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -252,7 +253,7 @@ export default function BoqPage() {
                     {it.rag_status || 'AMBER'}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-xs text-red-600">{it.audit_blockers || '-'}</td>
+                <td className="px-4 py-3 text-xs text-red-600">{it.audit_blockers || '-'}</td><td className="px-4 py-3 text-right"><button type="button" onClick={() => handleDeleteRow(it.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
               </tr>
             ))}
           </tbody>

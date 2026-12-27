@@ -27,6 +27,7 @@ export default function ClientsPage() {
   }
 
   useEffect(() => { loadData(); }, []);
+  async function handleDeleteRow(id: string) { if (!window.confirm(tx("Obrisati zapis?", "Delete record?"))) return; await supabase.from("clients").delete().eq("id", id); loadData(); }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -74,7 +75,7 @@ export default function ClientsPage() {
               <th className="px-4 py-3">{tx('Kompanija', 'Company')}</th>
               <th className="px-4 py-3">{tx('Država', 'Country')}</th>
               <th className="px-4 py-3">{tx('Kontakt osoba', 'Contact Person')}</th>
-              <th className="px-4 py-3">Email / Tel</th>
+              <th className="px-4 py-3">Email / Tel</th><th className="px-4 py-3 text-right">{tx('Akcija', 'Action')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -85,7 +86,7 @@ export default function ClientsPage() {
                 <td className="px-4 py-3 font-semibold">{c.company_name}</td>
                 <td className="px-4 py-3">{c.country || '-'}</td>
                 <td className="px-4 py-3">{c.contact_person || '-'}</td>
-                <td className="px-4 py-3 text-xs">{c.email || '-'} · {c.phone || '-'}</td>
+                <td className="px-4 py-3 text-xs">{c.email || '-'} · {c.phone || '-'}</td><td className="px-4 py-3 text-right"><button type="button" onClick={() => handleDeleteRow(c.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
               </tr>
             ))}
           </tbody>

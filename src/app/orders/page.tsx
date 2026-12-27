@@ -16,7 +16,7 @@ export default function OrdersPage() {
   const [status, setStatus] = useState('');
 
   const [form, setForm] = useState({
-    po_number: 'PO-2026-001',
+    po_number: 'AUTO',
     project_id: '',
     factory_id: '',
     currency: 'USD',
@@ -69,7 +69,7 @@ export default function OrdersPage() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Broj narudžbenice (PO)', 'PO Number')}</label>
-            <input required value={form.po_number} onChange={(e) => setForm({ ...form, po_number: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            <input readOnly value={`PO-${new Date().getFullYear()}-AUTO`} className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 font-mono text-slate-600" />
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Projekat', 'Project')}</label>

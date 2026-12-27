@@ -30,6 +30,7 @@ export default function FactoriesPage() {
   }
 
   useEffect(() => { loadData(); }, []);
+  async function handleDeleteRow(id: string) { if (!window.confirm(tx("Obrisati zapis?", "Delete record?"))) return; await supabase.from("factories").delete().eq("id", id); loadData(); }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -83,7 +84,7 @@ export default function FactoriesPage() {
               <th className="px-4 py-3">{tx('Fabrika', 'Factory')}</th>
               <th className="px-4 py-3">{tx('Lokacija', 'Location')}</th>
               <th className="px-4 py-3">{tx('Kategorija', 'Category')}</th>
-              <th className="px-4 py-3">{tx('Kontakt', 'Contact')}</th>
+              <th className="px-4 py-3">{tx('Kontakt', 'Contact')}</th><th className="px-4 py-3 text-right">{tx('Akcija', 'Action')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -94,7 +95,7 @@ export default function FactoriesPage() {
                 <td className="px-4 py-3 font-semibold">{f.factory_name}</td>
                 <td className="px-4 py-3">{f.city ? `${f.city}, ` : ''}{f.country || '-'}</td>
                 <td className="px-4 py-3">{f.product_category || '-'}</td>
-                <td className="px-4 py-3 text-xs">{f.email || '-'} · {f.phone || f.wechat_whatsapp || '-'}</td>
+                <td className="px-4 py-3 text-xs">{f.email || '-'} · {f.phone || f.wechat_whatsapp || '-'}</td><td className="px-4 py-3 text-right"><button type="button" onClick={() => handleDeleteRow(f.id)} className="px-2 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button></td>
               </tr>
             ))}
           </tbody>
