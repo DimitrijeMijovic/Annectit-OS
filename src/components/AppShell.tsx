@@ -7,8 +7,14 @@ import { ReactNode } from 'react';
 const navItems = [
   { href: '/', label: 'Dashboard' },
   { href: '/projects', label: 'Projekti (G0–G7)' },
+  { href: '/boq', label: 'BOQ & Audit' },
+  { href: '/rfqs', label: 'RFQ & Ponude Fabrika' },
+  { href: '/offers', label: 'Ponude Klijentima' },
+  { href: '/orders', label: 'Narudžbenice (PO)' },
+  { href: '/qc', label: 'QC Inspekcije' },
   { href: '/factories', label: 'Fabrike (Kina / EU)' },
   { href: '/clients', label: 'Klijenti' },
+  { href: '/audit', label: 'Audit Trail' },
   { href: '/mail', label: 'Loopia Email Hub' },
 ];
 
@@ -25,7 +31,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <div className="text-lg font-bold tracking-wide">annectit® OS</div>
           <div className="text-xs text-slate-400 mt-0.5">Procurement v3.0 · Dubai</div>
         </div>
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const active =
               item.href === '/'
@@ -35,7 +41,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`block px-3 py-2.5 rounded-lg text-sm font-medium transition ${
+                className={`block px-3 py-2 rounded-lg text-sm font-medium transition ${
                   active
                     ? 'bg-emerald-600 text-white'
                     : 'text-slate-300 hover:bg-slate-800 hover:text-white'
