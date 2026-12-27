@@ -100,7 +100,7 @@ export default function ProjectsPage() {
     setEditingId(p.id);
     setEditingCode(p.project_code || '');
     setEditingBudget(p.estimated_value ?? null);
-    setName(p.name || '');
+    setName(p.project_name || '');
     setDestination(p.destination_country || 'United Kingdom');
     setProjectType(p.project_type || 'Hospitality / Hotel');
     setIncoterms(p.incoterms || 'DDP');
@@ -123,7 +123,7 @@ export default function ProjectsPage() {
     setErrorMsg('');
 
     const payload: Record<string, any> = {
-      name: name.trim(),
+      project_name: name.trim(),
       destination_country: destination,
       project_type: projectType,
       incoterms,
@@ -351,7 +351,7 @@ export default function ProjectsPage() {
                   <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-800">{p.project_code}</td>
                   <td className="px-4 py-3">
                     <Link href={`/projects/${p.id}`} className="font-medium text-slate-900 hover:text-emerald-700">
-                      {p.name}
+                      {p.project_name}
                     </Link>
                     <div className="text-xs text-slate-500">
                       {[p.project_type, p.project_manager, p.target_delivery_date ? `Rok: ${String(p.target_delivery_date).slice(0, 10)}` : null]
