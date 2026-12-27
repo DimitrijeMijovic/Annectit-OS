@@ -29,6 +29,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const parts: any[] = [];
     const textSummaries: string[] = [];
+  let pdfCount = 0;
+  let totalPdfBytes = 0;
     const archivedDwgs: string[] = [];
 
     for (const doc of docs) {
@@ -48,10 +50,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       } else if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') {
         const wb = XLSX.read(buf, { type: 'buffer' });
         const csvText = wb.SheetNames.map((n) => `--- Sheet: ${n} ---\n${XLSX.utils.sheet_to_csv(wb.Sheets[n])}`).join('\n');
-        textSummaries.push(`[EXCEL: ${doc.file_name} (${doc.doc_type})]\n${csvText.slice(0, 25000)}`);
+        textSummaries.push(`[EXCEL: ${doc.file_name} (${doc.doc_type})]\n${csvText.slice(0, 8000)}`);
       } else if (ext === 'docx') {
         const res = await mammoth.extractRawText({ buffer: buf });
-        textSummaries.push(`[WORD: ${doc.file_name} (${doc.doc_type})]\n${res.value.slice(0, 25000)}`);
+        textSummaries.push(`[WORD: ${doc.file_name} (${doc.doc_type})]\n${res.value.slice(0, 8000)}`);
       }
     }
 
@@ -69,7 +71,7 @@ PROJECT METADATA:
 - Archived CAD files (Option 1 - audit via accompanying PDF exports): ${archivedDwgs.length ? archivedDwgs.join(', ') : 'None'}
 
 EXTRACTED DOCUMENT CONTENT:
-${textSummaries.join('\n\n')}
+${textSummaries.join('\n\n').slice(0, 100000)}
 
 Return ONLY valid JSON matching this exact schema:
 {
