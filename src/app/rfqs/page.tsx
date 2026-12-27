@@ -1,187 +1,166 @@
 'use client';
 
-import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useEffect, useState, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
-
-interface RfqQuote {
-  id: string;
-  boq_item_id: string | null;
-  factory_unit_price: number | null;
-  quote_currency: string | null;
-  incoterm_quoted: string | null;
-  moq: number | null;
-  lead_time_days: number | null;
-  cbm_total: number | null;
-  gross_weight_kg: number | null;
-  fx_rate_to_project: number | null;
-  fx_buffer_pct: number | null;
-}
-
-interface BoqOpt {
-  id: string;
-  annectit_item_code: string;
-  description: string | null;
-  order_qty: number | null;
-  unit: string | null;
-}
+import { useLang } from '@/lib/i18n';
 
 export default function RfqsPage() {
   const supabase = createClient();
-  const [quotes, setQuotes] = useState<RfqQuote[]>([]);
-  const [boqItems, setBoqItems] = useState<BoqOpt[]>([]);
-  const [selectedBoq, setSelectedBoq] = useState<string>('ALL');
-  const [showForm, setShowForm] = useState(false);
+  const { lang } = useLang();
+  const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
+
+  const [projects, setProjects] = useState<any[]>([]);
+  const [factories, setFactories] = useState<any[]>([]);
+  const [boqItems, setBoqItems] = useState<any[]>([]);
+  const [quotes, setQuotes] = useState<any[]>([]);
   const [status, setStatus] = useState('');
 
   const [form, setForm] = useState({
+    project_id: '',
     boq_item_id: '',
+    factory_id: '',
+    currency: 'USD',
     factory_unit_price: '',
-    quote_currency: 'USD',
-    incoterm_quoted: 'FOB',
     moq: '',
     lead_time_days: '',
-    cbm_total: '',
-    gross_weight_kg: '',
-    fx_rate_to_project: '0.92',
-    fx_buffer_pct: '3',
+    cbm_per_unit: '',
+    incoterms: 'FOB',
+    notes: '',
   });
 
   async function loadData() {
-    const [{ data: qData }, { data: bData }] = await Promise.all([
-      supabase.from('rfq_quotes').select('*').order('id', { ascending: false }),
-      supabase.from('boq_items').select('id, annectit_item_code, description, order_qty, unit'),
+    const [p, f, b, q] = await Promise.all([
+      supabase.from('projects').select('id, project_code, project_name').order('created_at', { ascending: false }),
+      supabase.from('factories').select('id, factory_name, country').order('factory_name'),
+      supabase.from('boq_items').select('id, project_id, annectit_item_code, description').order('created_at', { ascending: false }),
+      supabase.from('rfq_quotes').select('*').order('created_at', { ascending: false }),
     ]);
-    setQuotes(qData || []);
-    setBoqItems(bData || []);
+    setProjects(p.data || []);
+    setFactories(f.data || []);
+    setBoqItems(b.data || []);
+    setQuotes(q.data || []);
   }
 
   useEffect(() => { loadData(); }, []);
 
-  const boqMap = useMemo(() => {
-    const map = new Map<string, BoqOpt>();
-    boqItems.forEach((b) => map.set(b.id, b));
-    return map;
-  }, [boqItems]);
-
-  const enriched = useMemo(() => {
-    const filtered = selectedBoq === 'ALL' ? quotes : quotes.filter((q) => q.boq_item_id === selectedBoq);
-    const rows = filtered.map((q) => {
-      const effUnit = Number(q.factory_unit_price || 0) * Number(q.fx_rate_to_project || 1) * (1 + Number(q.fx_buffer_pct || 0) / 100);
-      const boq = q.boq_item_id ? boqMap.get(q.boq_item_id) : undefined;
-      const qty = Number(boq?.order_qty || 1);
-      return { ...q, boq, effUnit, qty, extTotal: effUnit * qty };
-    });
-
-    const minPrice = new Map<string, number>();
-    const minLead = new Map<string, number>();
-    rows.forEach((r) => {
-      const k = r.boq_item_id || 'NONE';
-      if (r.effUnit > 0 && (minPrice.get(k) === undefined || r.effUnit < minPrice.get(k)!)) minPrice.set(k, r.effUnit);
-      if (r.lead_time_days && r.lead_time_days > 0 && (minLead.get(k) === undefined || r.lead_time_days < minLead.get(k)!)) minLead.set(k, r.lead_time_days);
-    });
-
-    return rows.map((r) => {
-      const k = r.boq_item_id || 'NONE';
-      return {
-        ...r,
-        isBestPrice: r.effUnit > 0 && minPrice.get(k) === r.effUnit,
-        isFastest: Boolean(r.lead_time_days && minLead.get(k) === r.lead_time_days),
-      };
-    });
-  }, [quotes, selectedBoq, boqMap]);
-
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setStatus('Čuvanje ponude...');
     const { error } = await supabase.from('rfq_quotes').insert({
       boq_item_id: form.boq_item_id || null,
-      factory_unit_price: form.factory_unit_price ? Number(form.factory_unit_price) : null,
-      quote_currency: form.quote_currency,
-      incoterm_quoted: form.incoterm_quoted,
+      factory_id: form.factory_id || null,
+      currency: form.currency,
+      factory_unit_price: Number(form.factory_unit_price || 0),
       moq: form.moq ? Number(form.moq) : null,
       lead_time_days: form.lead_time_days ? Number(form.lead_time_days) : null,
-      cbm_total: form.cbm_total ? Number(form.cbm_total) : null,
-      gross_weight_kg: form.gross_weight_kg ? Number(form.gross_weight_kg) : null,
-      fx_rate_to_project: form.fx_rate_to_project ? Number(form.fx_rate_to_project) : 1,
-      fx_buffer_pct: form.fx_buffer_pct ? Number(form.fx_buffer_pct) : 0,
+      cbm_per_unit: form.cbm_per_unit ? Number(form.cbm_per_unit) : null,
+      incoterms: form.incoterms,
+      notes: form.notes.trim() || null,
     });
-    if (error) { setStatus(`Greška: ${error.message}`); return; }
-    setStatus('Ponuda fabrike sačuvana.');
-    setShowForm(false);
+    if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
+    setStatus(tx('Ponuda fabrike sačuvana.', 'Factory quote saved.'));
+    setForm({ ...form, factory_unit_price: '', moq: '', lead_time_days: '', cbm_per_unit: '', notes: '' });
     loadData();
   }
 
+  const filteredBoq = form.project_id ? boqItems.filter((b) => b.project_id === form.project_id) : boqItems;
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">RFQ & Bid Leveling Matrica</h1>
-          <p className="text-sm text-slate-500">Like-to-like poređenje fabričkih ponuda sa FX konverzijom i rangiranjem</p>
-        </div>
-        <div className="flex gap-2">
-          <select value={selectedBoq} onChange={(e) => setSelectedBoq(e.target.value)} className="border rounded-lg px-3 py-2 text-sm bg-white">
-            <option value="ALL">Sve BOQ stavke</option>
-            {boqItems.map((b) => <option key={b.id} value={b.id}>{b.annectit_item_code} · {b.description || ''}</option>)}
-          </select>
-          <button onClick={() => setShowForm(!showForm)} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium">
-            {showForm ? 'Zatvori formu' : '+ Nova ponuda fabrike'}
-          </button>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold">{tx('RFQ & Ponude Fabrika', 'RFQ & Factory Quotes')}</h1>
+        <p className="text-sm text-slate-500">{tx('Evidencija fabričkih ponuda i poređenje cijena', 'Factory quote intake and bid leveling')}</p>
       </div>
 
       {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm">{status}</div>}
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-4">
-          <select required value={form.boq_item_id} onChange={(e) => setForm({ ...form, boq_item_id: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="">-- Izaberi BOQ stavku --</option>
-            {boqItems.map((b) => <option key={b.id} value={b.id}>{b.annectit_item_code} · {b.description || ''}</option>)}
-          </select>
-          <input required type="number" step="0.01" placeholder="Jedinična cijena" value={form.factory_unit_price} onChange={(e) => setForm({ ...form, factory_unit_price: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <select value={form.quote_currency} onChange={(e) => setForm({ ...form, quote_currency: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="USD">USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="GBP">GBP</option>
-          </select>
-          <select value={form.incoterm_quoted} onChange={(e) => setForm({ ...form, incoterm_quoted: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="EXW">EXW</option><option value="FOB">FOB</option><option value="CIF">CIF</option><option value="DDP">DDP</option>
-          </select>
-          <input type="number" placeholder="MOQ" value={form.moq} onChange={(e) => setForm({ ...form, moq: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" placeholder="Lead time (dani)" value={form.lead_time_days} onChange={(e) => setForm({ ...form, lead_time_days: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.01" placeholder="CBM ukupno" value={form.cbm_total} onChange={(e) => setForm({ ...form, cbm_total: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.01" placeholder="Težina (kg)" value={form.gross_weight_kg} onChange={(e) => setForm({ ...form, gross_weight_kg: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.0001" placeholder="FX kurs" value={form.fx_rate_to_project} onChange={(e) => setForm({ ...form, fx_rate_to_project: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.1" placeholder="FX Buffer %" value={form.fx_buffer_pct} onChange={(e) => setForm({ ...form, fx_buffer_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <div className="md:col-span-2 flex justify-end items-center">
-            <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">Sačuvaj ponudu</button>
+      <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Projekat (filter)', 'Project (Filter)')}</label>
+            <select value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value, boq_item_id: '' })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="">{tx('-- Svi projekti --', '-- All Projects --')}</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}
+            </select>
           </div>
-        </form>
-      )}
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('BOQ stavka', 'BOQ Item')}</label>
+            <select required value={form.boq_item_id} onChange={(e) => setForm({ ...form, boq_item_id: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="">{tx('-- Izaberi BOQ stavku --', '-- Select BOQ Item --')}</option>
+              {filteredBoq.map((b) => <option key={b.id} value={b.id}>{b.annectit_item_code} · {b.description}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Fabrika', 'Factory')}</label>
+            <select required value={form.factory_id} onChange={(e) => setForm({ ...form, factory_id: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="">{tx('-- Izaberi fabriku --', '-- Select Factory --')}</option>
+              {factories.map((f) => <option key={f.id} value={f.id}>{f.factory_name} ({f.country || '-'})</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Jedinična cijena fabrike', 'Factory Unit Price')}</label>
+            <input required type="number" step="0.01" value={form.factory_unit_price} onChange={(e) => setForm({ ...form, factory_unit_price: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label>
+            <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="USD">USD</option><option value="EUR">EUR</option><option value="RMB">RMB</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms</label>
+            <select value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="EXW">EXW</option><option value="FOB">FOB</option><option value="CIF">CIF</option><option value="DDP">DDP</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Minimalna količina (MOQ)', 'Minimum Order Qty (MOQ)')}</label>
+            <input type="number" value={form.moq} onChange={(e) => setForm({ ...form, moq: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Rok proizvodnje (dani)', 'Lead Time (Days)')}</label>
+            <input type="number" value={form.lead_time_days} onChange={(e) => setForm({ ...form, lead_time_days: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Zapremina po jedinici (CBM)', 'Volume per Unit (CBM)')}</label>
+            <input type="number" step="0.001" value={form.cbm_per_unit} onChange={(e) => setForm({ ...form, cbm_per_unit: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Napomena fabrike / uslovi', 'Factory Notes / Terms')}</label>
+          <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+        </div>
+
+        <div className="flex justify-end">
+          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{tx('Sačuvaj ponudu fabrike', 'Save Factory Quote')}</button>
+        </div>
+      </form>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
             <tr>
-              <th className="px-4 py-3">BOQ Stavka</th>
-              <th className="px-4 py-3">Fabrička cijena</th>
-              <th className="px-4 py-3">Efektivna jed.</th>
-              <th className="px-4 py-3">Ukupno (Qty)</th>
-              <th className="px-4 py-3">Lead / MOQ</th>
-              <th className="px-4 py-3">Rang</th>
+              <th className="px-4 py-3">{tx('Cijena', 'Price')}</th>
+              <th className="px-4 py-3">Incoterms</th>
+              <th className="px-4 py-3">MOQ</th>
+              <th className="px-4 py-3">{tx('Rok (dani)', 'Lead Time')}</th>
+              <th className="px-4 py-3">CBM</th>
+              <th className="px-4 py-3">{tx('Napomena', 'Notes')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {enriched.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Nema unijetih ponuda fabrika.</td></tr>
-            ) : enriched.map((q) => (
-              <tr key={q.id} className={q.isBestPrice ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}>
-                <td className="px-4 py-3 font-medium">{q.boq ? `${q.boq.annectit_item_code} · ${q.boq.description || ''}` : '-'}</td>
-                <td className="px-4 py-3">{q.factory_unit_price ?? '-'} {q.quote_currency || ''} ({q.incoterm_quoted || '-'})</td>
-                <td className="px-4 py-3 font-semibold">{q.effUnit.toFixed(2)}</td>
-                <td className="px-4 py-3">{q.extTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })} ({q.qty} {q.boq?.unit || ''})</td>
-                <td className="px-4 py-3 text-xs">{q.lead_time_days ? `${q.lead_time_days} d` : '-'} / MOQ {q.moq ?? '-'}</td>
-                <td className="px-4 py-3 space-x-1">
-                  {q.isBestPrice && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">BEST PRICE</span>}
-                  {q.isFastest && <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 text-xs font-semibold">FASTEST</span>}
-                </td>
+            {quotes.length === 0 ? (
+              <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">{tx('Nema unesenih ponuda fabrika.', 'No factory quotes found.')}</td></tr>
+            ) : quotes.map((q) => (
+              <tr key={q.id}>
+                <td className="px-4 py-3 font-semibold">{q.factory_unit_price} {q.currency}</td>
+                <td className="px-4 py-3">{q.incoterms || '-'}</td>
+                <td className="px-4 py-3">{q.moq ?? '-'}</td>
+                <td className="px-4 py-3">{q.lead_time_days ?? '-'}</td>
+                <td className="px-4 py-3">{q.cbm_per_unit ?? '-'}</td>
+                <td className="px-4 py-3 text-xs text-slate-600">{q.notes || '-'}</td>
               </tr>
             ))}
           </tbody>
