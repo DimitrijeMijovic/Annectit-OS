@@ -3,23 +3,26 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ReactNode } from 'react';
+import { LanguageProvider, LanguageSwitcher, useLang, DictKey } from '@/lib/i18n';
 
-const navItems = [
-  { href: '/', label: 'Dashboard' },
-  { href: '/projects', label: 'Projekti (G0–G7)' },
-  { href: '/boq', label: 'BOQ & Audit' },
-  { href: '/rfqs', label: 'RFQ & Ponude Fabrika' },
-  { href: '/offers', label: 'Ponude Klijentima' },
-  { href: '/orders', label: 'Narudžbenice (PO)' },
-  { href: '/qc', label: 'QC Inspekcije' },
-  { href: '/factories', label: 'Fabrike (Kina / EU)' },
-  { href: '/clients', label: 'Klijenti' },
-  { href: '/audit', label: 'Audit Trail' },
-  { href: '/mail', label: 'Loopia Email Hub' },
+const navItems: { href: string; key: DictKey }[] = [
+  { href: '/', key: 'navDashboard' },
+  { href: '/projects', key: 'navProjects' },
+  { href: '/boq', key: 'navBoq' },
+  { href: '/rfqs', key: 'navRfqs' },
+  { href: '/offers', key: 'navOffers' },
+  { href: '/orders', key: 'navOrders' },
+  { href: '/qc', key: 'navQc' },
+  { href: '/factories', key: 'navFactories' },
+  { href: '/clients', key: 'navClients' },
+  { href: '/audit', key: 'navAudit' },
+  { href: '/mail', key: 'navMail' },
 ];
 
-export default function AppShell({ children }: { children: ReactNode }) {
+function AppShellInner({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const { t } = useLang();
+
   if (pathname === '/login') {
     return <>{children}</>;
   }
@@ -29,14 +32,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 border-r border-slate-800 print:hidden">
         <div className="p-5 border-b border-slate-800">
           <div className="text-lg font-bold tracking-wide">annectit® OS</div>
-          <div className="text-xs text-slate-400 mt-0.5">Procurement v3.0 · Dubai</div>
+          <div className="text-xs text-slate-400 mt-0.5">{t('brandSub')}</div>
         </div>
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const active =
               item.href === '/'
                 ? pathname === '/'
-                : pathname === item.href;
+                : pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
@@ -47,16 +50,28 @@ export default function AppShell({ children }: { children: ReactNode }) {
                     : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`}
               >
-                {item.label}
+                {t(item.key)}
               </Link>
             );
           })}
         </nav>
-        <div className="p-4 border-t border-slate-800 text-xs text-slate-400">
-          Annectit Development FZCO
+        <div className="p-4 border-t border-slate-800 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400">{t('langLabel')}</span>
+            <LanguageSwitcher dark />
+          </div>
+          <div className="text-xs text-slate-500">Annectit Development FZCO</div>
         </div>
       </aside>
       <main className="flex-1 p-6 overflow-x-auto">{children}</main>
     </div>
+  );
+}
+
+export default function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <LanguageProvider>
+      <AppShellInner>{children}</AppShellInner>
+    </LanguageProvider>
   );
 }
