@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, ChangeEvent, FormEvent } from 'react';
 import * as XLSX from 'xlsx';
 import { createClient } from '@/lib/supabase/client';
+import { useLang } from '@/lib/i18n';
 
 interface OfferItem {
   id: string;
@@ -17,8 +18,6 @@ interface OfferItem {
 interface ClientOffer {
   id: string;
   offer_code: string;
-  project_id: string | null;
-  version_no: number | null;
   incoterms: string | null;
   currency: string | null;
   internal_landed_cost: number | null;
@@ -48,6 +47,9 @@ function parseNum(val: unknown): number {
 
 export default function UnifiedOffersPage() {
   const supabase = createClient();
+  const { lang } = useLang();
+  const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
+
   const [tab, setTab] = useState<'MANUAL' | 'EXCEL' | 'PDF'>('EXCEL');
   const [offers, setOffers] = useState<ClientOffer[]>([]);
   const [projects, setProjects] = useState<ProjectOpt[]>([]);
@@ -84,7 +86,7 @@ export default function UnifiedOffersPage() {
 
   async function loadFromProject(projectId: string) {
     if (!projectId) return;
-    setStatus('Učitavanje BOQ stavki i najboljih fabričkih cijena...');
+    setStatus(tx('Učitavanje BOQ stavki i najnižih fabričkih cijena...', 'Loading BOQ items and lowest factory prices...'));
     const [{ data: bData }, { data: qData }] = await Promise.all([
       supabase.from('boq_items').select('id, annectit_item_code, description, unit, order_qty').eq('project_id', projectId),
       supabase.from('rfq_quotes').select('boq_item_id, factory_unit_price'),
@@ -102,7 +104,7 @@ export default function UnifiedOffersPage() {
       };
     });
     setItems(loaded);
-    setStatus(`Učitano ${loaded.length} stavki iz projekta.`);
+    setStatus(tx(`Učitano ${loaded.length} stavki iz projekta.`, `Loaded ${loaded.length} items from project.`));
   }
 
   function handleExcelUpload(e: ChangeEvent<HTMLInputElement>) {
@@ -149,9 +151,9 @@ export default function UnifiedOffersPage() {
           });
         }
         setItems(parsed);
-        setStatus(`Excel učitan (zaglavlje red ${hIdx + 1}): ${parsed.length} stavki. Firewall aktivan.`);
+        setStatus(tx(`Excel učitan (red ${hIdx + 1}): ${parsed.length} stavki. Firewall aktivan.`, `Excel loaded (row ${hIdx + 1}): ${parsed.length} items. Firewall active.`));
       } catch (err) {
-        setStatus(`Greška Excel: ${String(err)}`);
+        setStatus(tx(`Greška Excel: ${String(err)}`, `Excel error: ${String(err)}`));
       }
     };
     reader.readAsArrayBuffer(file);
@@ -161,26 +163,26 @@ export default function UnifiedOffersPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setLoadingPdf(true);
-    setStatus('AI analiza PDF ponude i uklanjanje podataka fabrike...');
+    setStatus(tx('AI analiza PDF ponude i uklanjanje podataka fabrike...', 'AI analyzing PDF quote and scrubbing factory data...'));
     try {
       const fd = new FormData();
       fd.append('file', file);
       const res = await fetch('/api/offers/parse-pdf', { method: 'POST', body: fd });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Greška PDF parsera');
+      if (!res.ok) throw new Error(data.error || 'PDF error');
       const parsed: OfferItem[] = (data.items || []).map((it: Record<string, unknown>, idx: number) => ({
         id: crypto.randomUUID(),
         annectitCode: `ANN-${String(idx + 1).padStart(3, '0')}`,
-        description: String(it.description || `Stavka ${idx + 1}`),
+        description: String(it.description || `Item ${idx + 1}`),
         unit: String(it.unit || 'pcs'),
         qty: parseNum(it.qty) || 1,
         factoryUnitPrice: parseNum(it.factoryUnitPrice),
         cbm: parseNum(it.cbm),
       }));
       setItems(parsed);
-      setStatus(`PDF uspješno obrađen: ${parsed.length} stavki. Podaci fabrike uklonjeni.`);
+      setStatus(tx(`PDF obrađen: ${parsed.length} stavki. Podaci fabrike uklonjeni.`, `PDF parsed: ${parsed.length} items. Factory data scrubbed.`));
     } catch (err) {
-      setStatus(`Greška PDF: ${String(err)}`);
+      setStatus(tx(`Greška PDF: ${String(err)}`, `PDF error: ${String(err)}`));
     } finally {
       setLoadingPdf(false);
     }
@@ -232,8 +234,8 @@ export default function UnifiedOffersPage() {
 
   async function handleSaveOffer(e: FormEvent) {
     e.preventDefault();
-    if (items.length === 0) { setStatus('Dodajte bar jednu stavku.'); return; }
-    setStatus('Čuvanje Annectit ponude...');
+    if (items.length === 0) { setStatus(tx('Dodajte bar jednu stavku.', 'Add at least one item.')); return; }
+    setStatus(tx('Čuvanje Annectit ponude...', 'Saving Annectit offer...'));
     const { error } = await supabase.from('client_offers').insert({
       offer_code: form.offer_code.trim(),
       project_id: form.project_id || null,
@@ -252,39 +254,39 @@ export default function UnifiedOffersPage() {
       factory_scrub_verified: true,
       status: 'DRAFT',
     });
-    if (error) { setStatus(`Greška: ${error.message}`); return; }
-    setStatus('Annectit ponuda sačuvana u bazu.');
+    if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
+    setStatus(tx('Annectit ponuda sačuvana u bazu.', 'Annectit offer saved to database.'));
     loadBase();
   }
 
   function exportCleanExcel() {
     const aoa: (string | number)[][] = [
-      ['ANNECTIT DEVELOPMENT FZCO · DUBAI, UAE · COMMERCIAL OFFER'],
-      ['Offer Code:', form.offer_code, 'Incoterms:', form.incoterms, 'Currency:', form.currency],
-      ['Valid Until:', form.valid_until || '14 days', 'Email:', 'office@annectit.com'],
+      [tx('ANNECTIT DEVELOPMENT FZCO · DUBAI, UAE · KOMERCIJALNA PONUDA', 'ANNECTIT DEVELOPMENT FZCO · DUBAI, UAE · COMMERCIAL OFFER')],
+      [tx('Šifra ponude:', 'Offer Code:'), form.offer_code, 'Incoterms:', form.incoterms, tx('Valuta:', 'Currency:'), form.currency],
+      [tx('Važi do:', 'Valid Until:'), form.valid_until || tx('14 dana', '14 days'), 'Email:', 'office@annectit.com'],
       [],
-      ['Annectit Code', 'Description', 'Qty', 'Unit', `Unit Price (${form.currency})`, `Total EX VAT (${form.currency})`],
+      [tx('Annectit Šifra', 'Annectit Code'), tx('Opis', 'Description'), tx('Kol.', 'Qty'), tx('Jed.', 'Unit'), `${tx('Jed. cijena', 'Unit Price')} (${form.currency})`, `${tx('Ukupno bez PDV', 'Total EX VAT')} (${form.currency})`],
       ...calc.lines.map((l) => [l.annectitCode, l.description, l.qty, l.unit, l.sellUnit, l.sellTotal]),
       [],
-      ['', '', '', '', 'Subtotal EX VAT', calc.subtotal],
-      ['', '', '', '', `VAT (${form.vat_rate_pct}%)`, calc.vatAmt],
-      ['', '', '', '', 'TOTAL INC VAT', calc.total],
+      ['', '', '', '', tx('Ukupno bez PDV', 'Subtotal EX VAT'), calc.subtotal],
+      ['', '', '', '', `${tx('PDV', 'VAT')} (${form.vat_rate_pct}%)`, calc.vatAmt],
+      ['', '', '', '', tx('UKUPNO SA PDV', 'TOTAL INC VAT'), calc.total],
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Annectit Offer');
-    XLSX.writeFile(wb, `${form.offer_code}_Annectit_Offer.xlsx`);
+    XLSX.writeFile(wb, `${form.offer_code}_Annectit_Offer_${lang.toUpperCase()}.xlsx`);
   }
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3 print:hidden">
         <div>
-          <h1 className="text-2xl font-bold">Ponude Klijentima (Ručno · Excel · PDF)</h1>
-          <p className="text-sm text-slate-500">Jedinstveni generator Annectit ponuda sa Firewall zaštitom</p>
+          <h1 className="text-2xl font-bold">{tx('Ponude Klijentima (Ručno · Excel · PDF)', 'Client Offers (Manual · Excel · PDF)')}</h1>
+          <p className="text-sm text-slate-500">{tx('Jedinstveni generator Annectit ponuda sa Firewall zaštitom', 'Unified Annectit offer generator with Factory Firewall protection')}</p>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={exportCleanExcel} disabled={items.length === 0} className="px-4 py-2 rounded-lg border bg-white text-sm font-medium disabled:opacity-40">Preuzmi Excel (.xlsx)</button>
-          <button type="button" onClick={() => window.print()} disabled={items.length === 0} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium disabled:opacity-40">Štampaj / PDF</button>
+          <button type="button" onClick={exportCleanExcel} disabled={items.length === 0} className="px-4 py-2 rounded-lg border bg-white text-sm font-medium disabled:opacity-40">{tx('Preuzmi Excel (.xlsx)', 'Export Excel (.xlsx)')}</button>
+          <button type="button" onClick={() => window.print()} disabled={items.length === 0} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium disabled:opacity-40">{tx('Štampaj / PDF', 'Print / PDF')}</button>
         </div>
       </div>
 
@@ -294,50 +296,50 @@ export default function UnifiedOffersPage() {
         <div className="flex gap-2 border-b pb-3">
           {(['MANUAL', 'EXCEL', 'PDF'] as const).map((t) => (
             <button key={t} type="button" onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium ${tab === t ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}>
-              {t === 'MANUAL' ? 'Ručni unos / Projekat' : t === 'EXCEL' ? 'Excel Import (.xlsx)' : 'PDF Import (AI)'}
+              {t === 'MANUAL' ? tx('Ručni unos / Projekat', 'Manual / Project') : t === 'EXCEL' ? tx('Excel Import (.xlsx)', 'Excel Import (.xlsx)') : tx('PDF Import (AI)', 'PDF Import (AI)')}
             </button>
           ))}
         </div>
 
         {tab === 'MANUAL' && (
           <div className="flex flex-wrap gap-3 items-center">
-            <button type="button" onClick={addEmptyRow} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">+ Dodaj stavku</button>
-            {form.project_id && <button type="button" onClick={() => loadFromProject(form.project_id)} className="px-4 py-2 rounded-lg border text-sm font-medium">Učitaj iz BOQ projekta</button>}
+            <button type="button" onClick={addEmptyRow} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{tx('+ Dodaj stavku', '+ Add Item')}</button>
+            {form.project_id && <button type="button" onClick={() => loadFromProject(form.project_id)} className="px-4 py-2 rounded-lg border text-sm font-medium">{tx('Učitaj iz BOQ projekta', 'Load from Project BOQ')}</button>}
           </div>
         )}
         {tab === 'EXCEL' && (
           <label className="inline-block px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium cursor-pointer">
-            + Izaberi fabrički Excel (.xlsx / .csv)
+            {tx('+ Izaberi fabrički Excel (.xlsx / .csv)', '+ Choose Factory Excel (.xlsx / .csv)')}
             <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} className="hidden" />
           </label>
         )}
         {tab === 'PDF' && (
           <label className="inline-block px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium cursor-pointer">
-            {loadingPdf ? 'Obrada PDF-a...' : '+ Izaberi fabrički PDF (.pdf)'}
+            {loadingPdf ? tx('Obrada PDF-a...', 'Parsing PDF...') : tx('+ Izaberi fabrički PDF (.pdf)', '+ Choose Factory PDF (.pdf)')}
             <input type="file" accept=".pdf" onChange={handlePdfUpload} disabled={loadingPdf} className="hidden" />
           </label>
         )}
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Šifra ponude</label><input required value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Projekat</label><select value={form.project_id} onChange={(e) => { const p = projects.find((x) => x.id === e.target.value); setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms }); }} className="w-full border rounded-lg px-3 py-2 text-sm"><option value="">-- Opciono --</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}</select></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Valuta ponude</label><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Važi do</label><input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">FX kurs (USD → EUR)</label><input type="number" step="0.0001" value={form.fx_rate} onChange={(e) => setForm({ ...form, fx_rate: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">FX Buffer (%)</label><input type="number" step="0.1" value={form.fx_buffer_pct} onChange={(e) => setForm({ ...form, fx_buffer_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Transport / Freight ({form.currency})</label><input type="number" step="0.01" value={form.freight_cost} onChange={(e) => setForm({ ...form, freight_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Carina i špedicija ({form.currency})</label><input type="number" step="0.01" value={form.customs_cost} onChange={(e) => setForm({ ...form, customs_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">QC / SGS ({form.currency})</label><input type="number" step="0.01" value={form.qc_cost} onChange={(e) => setForm({ ...form, qc_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra ponude', 'Offer Code')}</label><input required value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Projekat', 'Project')}</label><select value={form.project_id} onChange={(e) => { const p = projects.find((x) => x.id === e.target.value); setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms }); }} className="w-full border rounded-lg px-3 py-2 text-sm"><option value="">{tx('-- Opciono --', '-- Optional --')}</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}</select></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta ponude', 'Offer Currency')}</label><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Važi do', 'Valid Until')}</label><input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('FX kurs (USD → EUR)', 'FX Rate (USD → EUR)')}</label><input type="number" step="0.0001" value={form.fx_rate} onChange={(e) => setForm({ ...form, fx_rate: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('FX Buffer (%)', 'FX Buffer (%)')}</label><input type="number" step="0.1" value={form.fx_buffer_pct} onChange={(e) => setForm({ ...form, fx_buffer_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Transport / Freight', 'Freight Cost')} ({form.currency})</label><input type="number" step="0.01" value={form.freight_cost} onChange={(e) => setForm({ ...form, freight_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Carina i špedicija', 'Customs & Brokerage')} ({form.currency})</label><input type="number" step="0.01" value={form.customs_cost} onChange={(e) => setForm({ ...form, customs_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('QC / SGS inspekcija', 'QC / SGS Inspection')} ({form.currency})</label><input type="number" step="0.01" value={form.qc_cost} onChange={(e) => setForm({ ...form, qc_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">OPEX (%)</label><input type="number" step="0.1" value={form.opex_pct} onChange={(e) => setForm({ ...form, opex_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">Annectit marža (%)</label><input type="number" step="0.1" value={form.margin_pct} onChange={(e) => setForm({ ...form, margin_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">VAT / PDV (%)</label><input type="number" step="0.1" value={form.vat_rate_pct} onChange={(e) => setForm({ ...form, vat_rate_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Annectit marža (%)', 'Annectit Margin (%)')}</label><input type="number" step="0.1" value={form.margin_pct} onChange={(e) => setForm({ ...form, margin_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('PDV / VAT (%)', 'VAT (%)')}</label><input type="number" step="0.1" value={form.vat_rate_pct} onChange={(e) => setForm({ ...form, vat_rate_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
         </div>
 
         {items.length > 0 && (
           <div className="overflow-x-auto border rounded-lg">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b text-slate-500 uppercase">
-                <tr><th className="p-2">Šifra</th><th className="p-2">Opis (bez fabrike)</th><th className="p-2 w-20">Kol.</th><th className="p-2 w-16">Jed.</th><th className="p-2 w-28">Fab. cijena</th><th className="p-2 w-20">CBM</th><th className="p-2 w-8"></th></tr>
+                <tr><th className="p-2">{tx('Šifra', 'Code')}</th><th className="p-2">{tx('Opis (bez fabrike)', 'Description (Firewall Clean)')}</th><th className="p-2 w-20">{tx('Kol.', 'Qty')}</th><th className="p-2 w-16">{tx('Jed.', 'Unit')}</th><th className="p-2 w-28">{tx('Fab. cijena', 'Factory Price')}</th><th className="p-2 w-20">CBM</th><th className="p-2 w-8"></th></tr>
               </thead>
               <tbody className="divide-y">
                 {items.map((it) => (
@@ -357,15 +359,15 @@ export default function UnifiedOffersPage() {
         )}
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-lg bg-slate-50 border text-sm">
-          <div><div className="text-xs text-slate-500">Fabrika (FX+Buf)</div><div className="font-semibold">{calc.goodsCost.toLocaleString()} {form.currency}</div></div>
+          <div><div className="text-xs text-slate-500">{tx('Fabrika (FX+Buf)', 'Factory (FX+Buf)')}</div><div className="font-semibold">{calc.goodsCost.toLocaleString()} {form.currency}</div></div>
           <div><div className="text-xs text-slate-500">Landed Cost</div><div className="font-semibold">{calc.landedCost.toLocaleString()} {form.currency}</div></div>
-          <div><div className="text-xs text-slate-500">Ukupno CBM</div><div className="font-semibold">{calc.totalCbm} m³</div></div>
-          <div><div className="text-xs text-slate-500">Annectit EX VAT</div><div className="font-bold text-emerald-700">{calc.subtotal.toLocaleString()} {form.currency}</div></div>
-          <div><div className="text-xs text-slate-500">Annectit INC VAT</div><div className="font-bold">{calc.total.toLocaleString()} {form.currency}</div></div>
+          <div><div className="text-xs text-slate-500">{tx('Ukupno CBM', 'Total CBM')}</div><div className="font-semibold">{calc.totalCbm} m³</div></div>
+          <div><div className="text-xs text-slate-500">{tx('Annectit bez PDV', 'Annectit EX VAT')}</div><div className="font-bold text-emerald-700">{calc.subtotal.toLocaleString()} {form.currency}</div></div>
+          <div><div className="text-xs text-slate-500">{tx('Annectit sa PDV', 'Annectit INC VAT')}</div><div className="font-bold">{calc.total.toLocaleString()} {form.currency}</div></div>
         </div>
 
         <div className="flex justify-end">
-          <button type="submit" disabled={items.length === 0} className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium disabled:opacity-40">Sačuvaj Annectit ponudu</button>
+          <button type="submit" disabled={items.length === 0} className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium disabled:opacity-40">{tx('Sačuvaj Annectit ponudu', 'Save Annectit Offer')}</button>
         </div>
       </form>
 
@@ -373,11 +375,11 @@ export default function UnifiedOffersPage() {
         <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
           <div className="flex justify-between items-start border-b pb-4">
             <div><div className="text-2xl font-bold">annectit®</div><div className="text-xs text-slate-600">Annectit Development FZCO · Dubai, UAE · office@annectit.com</div></div>
-            <div className="text-right text-sm"><div className="font-bold">COMMERCIAL OFFER: {form.offer_code}</div><div>Incoterms: {form.incoterms} · Currency: {form.currency} · Valid: {form.valid_until || '14 days'}</div></div>
+            <div className="text-right text-sm"><div className="font-bold">{tx('KOMERCIJALNA PONUDA', 'COMMERCIAL OFFER')}: {form.offer_code}</div><div>Incoterms: {form.incoterms} · {tx('Valuta', 'Currency')}: {form.currency} · {tx('Važi', 'Valid')}: {form.valid_until || tx('14 dana', '14 days')}</div></div>
           </div>
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-              <tr><th className="px-3 py-2">Code</th><th className="px-3 py-2">Description</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2">Unit</th><th className="px-3 py-2 text-right">Unit Price</th><th className="px-3 py-2 text-right">Total EX VAT</th></tr>
+              <tr><th className="px-3 py-2">{tx('Šifra', 'Code')}</th><th className="px-3 py-2">{tx('Opis', 'Description')}</th><th className="px-3 py-2 text-right">{tx('Kol.', 'Qty')}</th><th className="px-3 py-2">{tx('Jed.', 'Unit')}</th><th className="px-3 py-2 text-right">{tx('Jed. cijena', 'Unit Price')}</th><th className="px-3 py-2 text-right">{tx('Ukupno bez PDV', 'Total EX VAT')}</th></tr>
             </thead>
             <tbody className="divide-y">
               {calc.lines.map((l) => (
@@ -387,23 +389,23 @@ export default function UnifiedOffersPage() {
           </table>
           <div className="flex justify-end pt-3 border-t text-sm">
             <div className="w-64 space-y-1">
-              <div className="flex justify-between"><span>Subtotal EX VAT:</span><strong>{calc.subtotal.toLocaleString()} {form.currency}</strong></div>
-              <div className="flex justify-between"><span>VAT ({form.vat_rate_pct}%):</span><strong>{calc.vatAmt.toLocaleString()} {form.currency}</strong></div>
-              <div className="flex justify-between text-base border-t pt-1"><span>Total INC VAT:</span><strong>{calc.total.toLocaleString()} {form.currency}</strong></div>
+              <div className="flex justify-between"><span>{tx('Ukupno bez PDV', 'Subtotal EX VAT')}:</span><strong>{calc.subtotal.toLocaleString()} {form.currency}</strong></div>
+              <div className="flex justify-between"><span>{tx('PDV', 'VAT')} ({form.vat_rate_pct}%):</span><strong>{calc.vatAmt.toLocaleString()} {form.currency}</strong></div>
+              <div className="flex justify-between text-base border-t pt-1"><span>{tx('Ukupno sa PDV', 'Total INC VAT')}:</span><strong>{calc.total.toLocaleString()} {form.currency}</strong></div>
             </div>
           </div>
         </div>
       )}
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto print:hidden">
-        <div className="p-4 border-b font-semibold text-sm">Arhiva sačuvanih ponuda</div>
+        <div className="p-4 border-b font-semibold text-sm">{tx('Arhiva sačuvanih ponuda', 'Saved Offers Archive')}</div>
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-            <tr><th className="px-4 py-2">Kod</th><th className="px-4 py-2">Landed Cost</th><th className="px-4 py-2">EX VAT</th><th className="px-4 py-2">INC VAT</th><th className="px-4 py-2">Marža</th></tr>
+            <tr><th className="px-4 py-2">{tx('Šifra', 'Code')}</th><th className="px-4 py-2">Landed Cost</th><th className="px-4 py-2">{tx('Bez PDV', 'EX VAT')}</th><th className="px-4 py-2">{tx('Sa PDV', 'INC VAT')}</th><th className="px-4 py-2">{tx('Marža', 'Margin')}</th></tr>
           </thead>
           <tbody className="divide-y">
             {offers.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-5 text-center text-slate-400">Nema sačuvanih ponuda.</td></tr>
+              <tr><td colSpan={5} className="px-4 py-5 text-center text-slate-400">{tx('Nema sačuvanih ponuda.', 'No saved offers.')}</td></tr>
             ) : offers.map((o) => (
               <tr key={o.id}><td className="px-4 py-2 font-medium">{o.offer_code}</td><td className="px-4 py-2">{o.internal_landed_cost?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2 font-semibold">{o.subtotal_ex_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.total_inc_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.margin_pct ? `${o.margin_pct}%` : '-'}</td></tr>
             ))}

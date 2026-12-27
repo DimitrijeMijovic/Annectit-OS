@@ -4,182 +4,130 @@ import { useEffect, useState, FormEvent } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { useLang } from '@/lib/i18n';
 
-interface ProjectDetail {
-  id: string;
-  project_code: string;
-  project_name: string;
-  destination_country: string | null;
-  destination_port: string | null;
-  incoterms: string | null;
-  currency: string | null;
-  current_gate: string | null;
-  tier1_technical_status: string | null;
-  tier2_commercial_status: string | null;
-  tier3_qc_logistics_status: string | null;
-  overall_rag: string | null;
-  target_budget_ex_vat: number | null;
-  mandatory_standards: string | null;
-}
-
-interface Member {
-  id: string;
-  user_id: string;
-  created_at: string | null;
-}
-
-const GATES = ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'];
-const RAGS = ['GREEN', 'AMBER', 'RED'];
+const GATES = ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const;
 
 export default function ProjectDetailPage() {
-  const params = useParams();
-  const id = String(params?.id || '');
+  const { id } = useParams<{ id: string }>();
   const supabase = createClient();
+  const { lang } = useLang();
+  const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
 
-  const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [members, setMembers] = useState<Member[]>([]);
+  const [project, setProject] = useState<Record<string, unknown> | null>(null);
+  const [savedGate, setSavedGate] = useState('G0');
+  const [currentGate, setCurrentGate] = useState('G0');
+  const [tier1, setTier1] = useState('AMBER');
+  const [tier2, setTier2] = useState('AMBER');
+  const [tier3, setTier3] = useState('AMBER');
   const [status, setStatus] = useState('');
-  const [newUserId, setNewUserId] = useState('');
 
-  async function loadData() {
+  useEffect(() => {
     if (!id) return;
-    const [{ data: pData }, { data: mData }] = await Promise.all([
-      supabase.from('projects').select('*').eq('id', id).single(),
-      supabase.from('project_members').select('*').eq('project_id', id),
-    ]);
-    setProject(pData || null);
-    setMembers(mData || []);
-  }
-
-  useEffect(() => { loadData(); }, [id]);
-
-  async function handleSaveControls(e: FormEvent) {
-    e.preventDefault();
-    if (!project) return;
-    const hasRed =
-      project.tier1_technical_status === 'RED' ||
-      project.tier2_commercial_status === 'RED' ||
-      project.tier3_qc_logistics_status === 'RED';
-    const nextOverallRag = hasRed ? 'RED' : project.overall_rag;
-
-    const { error } = await supabase
-      .from('projects')
-      .update({
-        current_gate: project.current_gate,
-        tier1_technical_status: project.tier1_technical_status,
-        tier2_commercial_status: project.tier2_commercial_status,
-        tier3_qc_logistics_status: project.tier3_qc_logistics_status,
-        overall_rag: nextOverallRag,
-      })
-      .eq('id', project.id);
-
-    if (error) { setStatus(`Greška: ${error.message}`); return; }
-    setStatus(hasRed ? 'Sačuvano (RAG Hard-Stop: Overall RAG = RED).' : 'Kontrole i Stage-Gate ažurirani.');
-    loadData();
-  }
-
-  async function handleAddMember(e: FormEvent) {
-    e.preventDefault();
-    if (!newUserId.trim()) return;
-    const { error } = await supabase.from('project_members').insert({
-      project_id: id,
-      user_id: newUserId.trim(),
+    supabase.from('projects').select('*').eq('id', id).single().then(({ data }) => {
+      if (!data) return;
+      setProject(data);
+      setSavedGate(data.current_gate || 'G0');
+      setCurrentGate(data.current_gate || 'G0');
+      setTier1(data.tier1_technical_status || 'AMBER');
+      setTier2(data.tier2_commercial_status || 'AMBER');
+      setTier3(data.tier3_qc_logistics_status || 'AMBER');
     });
-    if (error) { setStatus(`Greška: ${error.message}`); return; }
-    setNewUserId('');
-    loadData();
+  }, [id]);
+
+  const hasRed = tier1 === 'RED' || tier2 === 'RED' || tier3 === 'RED';
+  const overallRag = hasRed ? 'RED' : (tier1 === 'GREEN' && tier2 === 'GREEN' && tier3 === 'GREEN' ? 'GREEN' : 'AMBER');
+  const isAdvancing = GATES.indexOf(currentGate as typeof GATES[number]) > GATES.indexOf(savedGate as typeof GATES[number]);
+  const hardStopBlocked = hasRed && isAdvancing;
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    if (hardStopBlocked) {
+      setStatus(tx('RAG HARD-STOP: Prelazak u naredni Gate je blokiran dok postoji RED status.', 'RAG HARD-STOP: Advancing to the next Gate is blocked while any RED status exists.'));
+      return;
+    }
+    const { error } = await supabase.from('projects').update({
+      current_gate: currentGate,
+      tier1_technical_status: tier1,
+      tier2_commercial_status: tier2,
+      tier3_qc_logistics_status: tier3,
+      overall_rag: overallRag,
+    }).eq('id', id);
+
+    if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
+    setSavedGate(currentGate);
+    setStatus(tx('Stage-Gate i Tier statusi uspješno sačuvani.', 'Stage-Gate and Tier statuses saved successfully.'));
   }
 
-  if (!project) return <div className="p-6 text-sm text-slate-500">Učitavanje projekta...</div>;
-
-  const isHardStop =
-    project.tier1_technical_status === 'RED' ||
-    project.tier2_commercial_status === 'RED' ||
-    project.tier3_qc_logistics_status === 'RED' ||
-    project.overall_rag === 'RED';
+  if (!project) return <div className="p-6 text-sm text-slate-500">{tx('Učitavanje projekta...', 'Loading project...')}</div>;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <Link href="/projects" className="text-xs text-slate-500 underline">← Nazad na projekte</Link>
-          <h1 className="text-2xl font-bold mt-1">{project.project_code} · {project.project_name}</h1>
-          <p className="text-sm text-slate-500">
-            {project.destination_country || '-'} ({project.destination_port || '-'}) · {project.incoterms || '-'} · {project.mandatory_standards || '-'}
-          </p>
+          <Link href="/projects" className="text-xs text-emerald-700 hover:underline">{tx('← Nazad na projekte', '← Back to Projects')}</Link>
+          <h1 className="text-2xl font-bold mt-1">{String(project.project_code)} · {String(project.project_name)}</h1>
+          <p className="text-sm text-slate-500">{String(project.destination_country || '-')} · {String(project.incoterms || 'DDP')} · {String(project.currency || 'EUR')}</p>
         </div>
-        <div className="text-right">
-          <div className="text-xs text-slate-500">Budžet (EX VAT)</div>
-          <div className="text-lg font-bold">
-            {project.target_budget_ex_vat ? `${Number(project.target_budget_ex_vat).toLocaleString()} ${project.currency || ''}` : '-'}
-          </div>
-        </div>
+        <span className={`px-3 py-1 rounded-lg text-sm font-bold ${overallRag === 'RED' ? 'bg-red-100 text-red-700' : overallRag === 'GREEN' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+          RAG: {overallRag}
+        </span>
       </div>
 
-      {isHardStop && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-300 text-red-800 text-sm font-medium">
-          RAG HARD-STOP AKTIVAN: Prelazak u sljedeći Gate je blokiran dok se RED statusi ne riješe.
+      <div className="grid grid-cols-4 md:grid-cols-8 gap-2">
+        {GATES.map((g, idx) => {
+          const curIdx = GATES.indexOf(savedGate as typeof GATES[number]);
+          const active = g === savedGate;
+          const done = idx < curIdx;
+          return (
+            <div key={g} className={`p-2.5 rounded-lg border text-center text-xs font-bold ${active ? 'bg-slate-900 text-white border-slate-900' : done ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-400'}`}>
+              {g}
+            </div>
+          );
+        })}
+      </div>
+
+      {hasRed && (
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-medium">
+          {tx('RAG HARD-STOP AKTIVAN: Najmanje jedan kontrolni nivo je RED. Prelazak na viši Stage-Gate je tehnički zaključan.', 'RAG HARD-STOP ACTIVE: At least one control tier is RED. Advancing to a higher Stage-Gate is locked.')}
         </div>
       )}
 
       {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm">{status}</div>}
 
-      <form onSubmit={handleSaveControls} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-        <h2 className="font-semibold text-base">3-Tier Kontrola & Stage-Gate (G0–G7)</h2>
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+      <form onSubmit={handleSave} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs text-slate-500 mb-1">Current Gate</label>
-            <select value={project.current_gate || 'G0'} onChange={(e) => setProject({ ...project, current_gate: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Aktivni Stage-Gate', 'Active Stage-Gate')}</label>
+            <select value={currentGate} onChange={(e) => setCurrentGate(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm">
               {GATES.map((g) => <option key={g} value={g}>{g}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-500 mb-1">Tier 1 · Technical QA</label>
-            <select value={project.tier1_technical_status || 'AMBER'} onChange={(e) => setProject({ ...project, tier1_technical_status: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              {RAGS.map((r) => <option key={r} value={r}>{r}</option>)}
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Tier 1 · Tehnički QA', 'Tier 1 · Technical QA')}</label>
+            <select value={tier1} onChange={(e) => setTier1(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="GREEN">GREEN</option><option value="AMBER">AMBER</option><option value="RED">RED</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-500 mb-1">Tier 2 · Commercial</label>
-            <select value={project.tier2_commercial_status || 'AMBER'} onChange={(e) => setProject({ ...project, tier2_commercial_status: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              {RAGS.map((r) => <option key={r} value={r}>{r}</option>)}
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Tier 2 · Komercijala / Firewall', 'Tier 2 · Commercial / Firewall')}</label>
+            <select value={tier2} onChange={(e) => setTier2(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="GREEN">GREEN</option><option value="AMBER">AMBER</option><option value="RED">RED</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-500 mb-1">Tier 3 · QC / Logistics</label>
-            <select value={project.tier3_qc_logistics_status || 'AMBER'} onChange={(e) => setProject({ ...project, tier3_qc_logistics_status: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              {RAGS.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-slate-500 mb-1">Overall RAG</label>
-            <select value={project.overall_rag || 'AMBER'} onChange={(e) => setProject({ ...project, overall_rag: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              {RAGS.map((r) => <option key={r} value={r}>{r}</option>)}
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Tier 3 · QC / Logistika', 'Tier 3 · QC / Logistics')}</label>
+            <select value={tier3} onChange={(e) => setTier3(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="GREEN">GREEN</option><option value="AMBER">AMBER</option><option value="RED">RED</option>
             </select>
           </div>
         </div>
         <div className="flex justify-end">
-          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">Sačuvaj kontrole</button>
+          <button type="submit" disabled={hardStopBlocked} className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium disabled:opacity-40">
+            {tx('Sačuvaj Stage-Gate status', 'Save Stage-Gate Status')}
+          </button>
         </div>
       </form>
-
-      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-        <h2 className="font-semibold text-base">Članovi projekta (RBAC)</h2>
-        <form onSubmit={handleAddMember} className="flex gap-2">
-          <input placeholder="User UUID (iz Supabase Auth)" value={newUserId} onChange={(e) => setNewUserId(e.target.value)} className="flex-1 border rounded-lg px-3 py-2 text-sm" />
-          <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium">Dodaj člana</button>
-        </form>
-        <ul className="divide-y text-sm">
-          {members.length === 0 ? (
-            <li className="py-2 text-slate-400">Nema dodijeljenih članova.</li>
-          ) : members.map((m) => (
-            <li key={m.id} className="py-2 flex justify-between">
-              <span className="font-mono text-xs">{m.user_id}</span>
-              <span className="text-xs text-slate-500">{m.created_at ? new Date(m.created_at).toLocaleDateString() : '-'}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
     </div>
   );
 }

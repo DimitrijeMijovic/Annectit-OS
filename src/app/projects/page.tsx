@@ -1,205 +1,153 @@
 'use client';
 
 import { useEffect, useState, FormEvent } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { useLang } from '@/lib/i18n';
 
 interface Project {
   id: string;
   project_code: string;
   project_name: string;
   destination_country: string | null;
-  destination_port: string | null;
-  site_delivery_deadline: string | null;
   incoterms: string | null;
   currency: string | null;
+  target_budget: number | null;
   current_gate: string | null;
   overall_rag: string | null;
-  target_budget_ex_vat: number | null;
 }
 
-interface Client {
-  id: string;
-  company_name: string;
-}
+const emptyForm = {
+  project_code: '',
+  project_name: '',
+  destination_country: 'UK',
+  incoterms: 'DDP',
+  currency: 'EUR',
+  target_budget: '',
+};
 
 export default function ProjectsPage() {
   const supabase = createClient();
+  const { lang } = useLang();
+  const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
+
   const [projects, setProjects] = useState<Project[]>([]);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState(emptyForm);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [status, setStatus] = useState('');
-  const [showForm, setShowForm] = useState(false);
 
-  const [form, setForm] = useState({
-    project_code: '',
-    project_name: '',
-    client_id: '',
-    destination_country: '',
-    destination_port: '',
-    site_delivery_deadline: '',
-    incoterms: 'DDP',
-    currency: 'EUR',
-    mandatory_standards: 'CE, EN',
-    current_gate: 'G0',
-    overall_rag: 'GREEN',
-    target_budget_ex_vat: '',
-  });
-
-  async function loadData() {
-    setLoading(true);
-    const [{ data: projData }, { data: cliData }] = await Promise.all([
-      supabase.from('projects').select('*').order('created_at', { ascending: false }),
-      supabase.from('clients').select('id, company_name').order('company_name'),
-    ]);
-    setProjects(projData || []);
-    setClients(cliData || []);
-    setLoading(false);
+  async function loadProjects() {
+    const { data } = await supabase.from('projects').select('*').order('created_at', { ascending: false });
+    setProjects(data || []);
   }
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { loadProjects(); }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setStatus('Čuvanje...');
-    const payload: Record<string, unknown> = {
+    const payload = {
       project_code: form.project_code.trim(),
       project_name: form.project_name.trim(),
-      destination_country: form.destination_country || null,
-      destination_port: form.destination_port || null,
-      site_delivery_deadline: form.site_delivery_deadline || null,
-      incoterms: form.incoterms || null,
-      currency: form.currency || 'EUR',
-      mandatory_standards: form.mandatory_standards || null,
-      current_gate: form.current_gate,
-      overall_rag: form.overall_rag,
-      target_budget_ex_vat: form.target_budget_ex_vat
-        ? Number(form.target_budget_ex_vat)
-        : null,
+      destination_country: form.destination_country.trim() || null,
+      incoterms: form.incoterms.trim() || 'DDP',
+      currency: form.currency.trim() || 'EUR',
+      target_budget: form.target_budget ? Number(form.target_budget) : null,
     };
-    if (form.client_id) payload.client_id = form.client_id;
 
-    const { error } = await supabase.from('projects').insert(payload);
+    if (editingId) {
+      const { error } = await supabase.from('projects').update(payload).eq('id', editingId);
+      if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
+      setStatus(tx('Projekat ažuriran.', 'Project updated.'));
+      setEditingId(null);
+    } else {
+      const { error } = await supabase.from('projects').insert({ ...payload, current_gate: 'G0', overall_rag: 'AMBER' });
+      if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
+      setStatus(tx('Projekat kreiran.', 'Project created.'));
+    }
+    setForm(emptyForm);
+    loadProjects();
+  }
+
+  function startEdit(p: Project) {
+    setEditingId(p.id);
+    setForm({
+      project_code: p.project_code || '',
+      project_name: p.project_name || '',
+      destination_country: p.destination_country || '',
+      incoterms: p.incoterms || 'DDP',
+      currency: p.currency || 'EUR',
+      target_budget: p.target_budget ? String(p.target_budget) : '',
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleDelete(p: Project) {
+    const ok = window.confirm(tx(`Obrisati projekat ${p.project_code} (${p.project_name})?`, `Delete project ${p.project_code} (${p.project_name})?`));
+    if (!ok) return;
+    const { error } = await supabase.from('projects').delete().eq('id', p.id);
     if (error) {
-      setStatus(`Greška: ${error.message}`);
+      setStatus(`${tx('Brisanje blokirano (postoje povezani zapisi ili RLS)', 'Delete blocked (linked records or RLS)')}: ${error.message}`);
       return;
     }
-    setStatus('Projekat uspješno sačuvan.');
-    setForm({
-      project_code: '',
-      project_name: '',
-      client_id: '',
-      destination_country: '',
-      destination_port: '',
-      site_delivery_deadline: '',
-      incoterms: 'DDP',
-      currency: 'EUR',
-      mandatory_standards: 'CE, EN',
-      current_gate: 'G0',
-      overall_rag: 'GREEN',
-      target_budget_ex_vat: '',
-    });
-    setShowForm(false);
-    loadData();
+    setStatus(tx('Projekat obrisan.', 'Project deleted.'));
+    loadProjects();
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Projekti (G0–G7)</h1>
-          <p className="text-sm text-slate-500">Upravljanje projektima, gate-ovima i budžetima</p>
-        </div>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800"
-        >
-          {showForm ? 'Zatvori formu' : '+ Novi projekat'}
-        </button>
+      <div>
+        <h1 className="text-2xl font-bold">{tx('Projekti (G0–G7)', 'Projects (G0–G7)')}</h1>
+        <p className="text-sm text-slate-500">{tx('Upravljanje projektima, Stage-Gate fazama i RAG kontrolama', 'Manage projects, Stage-Gate phases, and RAG controls')}</p>
       </div>
 
-      {status && (
-        <div className="p-3 rounded-lg bg-slate-100 border text-sm">{status}</div>
-      )}
+      {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm">{status}</div>}
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-4">
-          <input required placeholder="Šifra (npr. ANN-2026-002)" value={form.project_code} onChange={(e) => setForm({ ...form, project_code: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input required placeholder="Naziv projekta" value={form.project_name} onChange={(e) => setForm({ ...form, project_name: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <select value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="">-- Klijent (opciono) --</option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>{c.company_name}</option>
-            ))}
-          </select>
-          <input placeholder="Zemlja destinacije" value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Luka destinacije" value={form.destination_port} onChange={(e) => setForm({ ...form, destination_port: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="date" value={form.site_delivery_deadline} onChange={(e) => setForm({ ...form, site_delivery_deadline: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <select value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="EXW">EXW</option>
-            <option value="FOB">FOB</option>
-            <option value="CIF">CIF</option>
-            <option value="DAP">DAP</option>
-            <option value="DDP">DDP</option>
-          </select>
-          <select value={form.current_gate} onChange={(e) => setForm({ ...form, current_gate: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            {['G0','G1','G2','G3','G4','G5','G6','G7'].map((g) => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
-          <select value={form.overall_rag} onChange={(e) => setForm({ ...form, overall_rag: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="GREEN">GREEN</option>
-            <option value="AMBER">AMBER</option>
-            <option value="RED">RED</option>
-          </select>
-          <input type="number" step="0.01" placeholder="Budžet EX VAT" value={form.target_budget_ex_vat} onChange={(e) => setForm({ ...form, target_budget_ex_vat: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Valuta (EUR/USD/GBP)" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Standardi (CE, EN, BS, WRAS)" value={form.mandatory_standards} onChange={(e) => setForm({ ...form, mandatory_standards: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <div className="md:col-span-3 flex justify-end">
-            <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700">
-              Sačuvaj projekat
-            </button>
-          </div>
-        </form>
-      )}
+      <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+        <div className="font-semibold text-sm">{editingId ? tx('Izmjena projekta', 'Edit Project') : tx('Novi projekat', 'New Project')}</div>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra projekta', 'Project Code')}</label><input required value={form.project_code} onChange={(e) => setForm({ ...form, project_code: e.target.value })} placeholder="PRJ-2026-001" className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Naziv projekta', 'Project Name')}</label><input required value={form.project_name} onChange={(e) => setForm({ ...form, project_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Destinacija', 'Destination Country')}</label><input value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Incoterms</label><input value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Ciljni budžet', 'Target Budget')}</label><input type="number" value={form.target_budget} onChange={(e) => setForm({ ...form, target_budget: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+        </div>
+        <div className="flex gap-2 justify-end">
+          {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); }} className="px-4 py-2 rounded-lg border text-sm">{tx('Otkaži', 'Cancel')}</button>}
+          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('+ Kreiraj projekat', '+ Create Project')}</button>
+        </div>
+      </form>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
             <tr>
-              <th className="px-4 py-3">Kod</th>
-              <th className="px-4 py-3">Naziv</th>
-              <th className="px-4 py-3">Destinacija</th>
-              <th className="px-4 py-3">Incoterms</th>
+              <th className="px-4 py-3">{tx('Šifra', 'Code')}</th>
+              <th className="px-4 py-3">{tx('Naziv', 'Name')}</th>
+              <th className="px-4 py-3">{tx('Destinacija', 'Destination')}</th>
               <th className="px-4 py-3">Gate</th>
               <th className="px-4 py-3">RAG</th>
-              <th className="px-4 py-3 text-right">Budžet (EX VAT)</th>
+              <th className="px-4 py-3 text-right">{tx('Akcije', 'Actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading ? (
-              <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">Učitavanje...</td></tr>
-            ) : projects.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">Nema unijetih projekata.</td></tr>
+            {projects.length === 0 ? (
+              <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">{tx('Nema unesenih projekata.', 'No projects found.')}</td></tr>
             ) : projects.map((p) => (
               <tr key={p.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3 font-medium">{p.project_code}</td>
+                <td className="px-4 py-3 font-mono font-semibold"><Link href={`/projects/${p.id}`} className="text-emerald-700 hover:underline">{p.project_code}</Link></td>
                 <td className="px-4 py-3">{p.project_name}</td>
                 <td className="px-4 py-3">{p.destination_country || '-'}</td>
-                <td className="px-4 py-3">{p.incoterms || '-'}</td>
-                <td className="px-4 py-3">{p.current_gate || '-'}</td>
+                <td className="px-4 py-3 font-semibold">{p.current_gate || 'G0'}</td>
                 <td className="px-4 py-3">
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                    p.overall_rag === 'RED' ? 'bg-red-100 text-red-700' :
-                    p.overall_rag === 'AMBER' ? 'bg-amber-100 text-amber-700' :
-                    'bg-emerald-100 text-emerald-700'
-                  }`}>
-                    {p.overall_rag || '-'}
+                  <span className={`px-2 py-0.5 rounded text-xs font-bold ${p.overall_rag === 'RED' ? 'bg-red-100 text-red-700' : p.overall_rag === 'GREEN' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {p.overall_rag || 'AMBER'}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-right">
-                  {p.target_budget_ex_vat ? `${Number(p.target_budget_ex_vat).toLocaleString()} ${p.currency || ''}` : '-'}
+                <td className="px-4 py-3 text-right space-x-2">
+                  <Link href={`/projects/${p.id}`} className="px-2.5 py-1 rounded bg-slate-900 text-white text-xs font-medium">{tx('Otvori', 'Open')}</Link>
+                  <button type="button" onClick={() => startEdit(p)} className="px-2.5 py-1 rounded border text-xs font-medium">{tx('Izmijeni', 'Edit')}</button>
+                  <button type="button" onClick={() => handleDelete(p)} className="px-2.5 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button>
                 </td>
               </tr>
             ))}
