@@ -1,234 +1,403 @@
 'use client';
 
-import { useEffect, useMemo, useState, FormEvent } from 'react';
+export const dynamic = 'force-dynamic';
+
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { useLang } from '@/lib/i18n';
-import { COUNTRIES, CURRENCIES_TOP10, INCOTERMS_2020 } from '@/lib/options';
 
-interface Project {
-  id: string;
-  project_code: string;
-  project_name: string;
-  destination_country: string | null;
-  incoterms: string | null;
-  currency: string | null;
-  current_gate: string | null;
-  overall_rag: string | null;
-}
+const supabase = createClient();
 
-interface OfferSumRow {
-  project_id: string | null;
-  subtotal_ex_vat: number | null;
-  include_in_budget?: boolean | null;
-}
+const COUNTRIES = [
+  { label: 'United Kingdom', code: 'UK' },
+  { label: 'Montenegro', code: 'ME' },
+  { label: 'Serbia', code: 'RS' },
+  { label: 'Poland', code: 'PL' },
+  { label: 'Greece', code: 'GR' },
+  { label: 'UAE', code: 'AE' },
+  { label: 'Germany', code: 'DE' },
+  { label: 'Croatia', code: 'HR' },
+  { label: 'Other', code: 'INT' },
+];
 
-const emptyForm = {
-  project_name: '',
-  destination_country: 'United Kingdom',
-  incoterms: 'DDP',
-  currency: 'EUR',
-};
+const PROJECT_TYPES = [
+  'Hospitality / Hotel',
+  'Residential',
+  'Commercial / Fit-Out',
+  'Infrastructure',
+  'Industrial / Commodities',
+];
 
-function previewCountryCode(val: string): string {
-  const raw = (val || '').replace(/[^A-Za-z]/g, '').toUpperCase();
-  if (raw === 'UK' || raw === 'GB' || raw.includes('UNITEDKINGDOM')) return 'UK';
-  if (raw === 'ME' || raw === 'CG' || raw.includes('MONTENEGRO') || raw.includes('CRNAGORA')) return 'ME';
-  if (raw === 'RS' || raw.includes('SERBIA') || raw.includes('SRBIJA')) return 'RS';
-  if (raw === 'AE' || raw === 'UAE' || raw.includes('DUBAI') || raw.includes('EMIRAT')) return 'AE';
-  if (raw === 'PL' || raw.includes('POLAND') || raw.includes('POLJSKA')) return 'PL';
-  if (raw === 'GR' || raw.includes('GREECE') || raw.includes('GRCKA')) return 'GR';
-  return raw.length >= 2 ? raw.slice(0, 2) : 'GL';
+const INCOTERMS = ['DDP', 'DAP', 'CIF', 'FOB', 'EXW', 'FCA'];
+const CURRENCIES = ['EUR', 'GBP', 'USD', 'AED'];
+
+function ragBadge(rag?: string | null) {
+  if (rag === 'GREEN') return 'bg-emerald-100 text-emerald-800';
+  if (rag === 'AMBER') return 'bg-amber-100 text-amber-800';
+  if (rag === 'RED') return 'bg-red-100 text-red-800';
+  return 'bg-slate-100 text-slate-600';
 }
 
 export default function ProjectsPage() {
-  const supabase = createClient();
-  const { lang } = useLang();
-  const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
-
-  const [estimatedValueInput, setEstimatedValueInput] = useState('');
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [offers, setOffers] = useState<OfferSumRow[]>([]);
-  const [form, setForm] = useState(emptyForm);
+  const [projects, setProjects] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingCode, setEditingCode] = useState<string>('');
-  const [status, setStatus] = useState('');
+
+  const [name, setName] = useState('');
+  const [destination, setDestination] = useState('United Kingdom');
+  const [projectType, setProjectType] = useState('Hospitality / Hotel');
+  const [incoterms, setIncoterms] = useState('DDP');
+  const [currency, setCurrency] = useState('EUR');
+  const [targetDeliveryDate, setTargetDeliveryDate] = useState('');
+  const [projectManager, setProjectManager] = useState('Dimitrije Mijović');
+  const [notes, setNotes] = useState('');
+  const [editingCode, setEditingCode] = useState('');
+  const [editingBudget, setEditingBudget] = useState<number | null>(null);
+
+  const countryCode = COUNTRIES.find((c) => c.label === destination)?.code || 'INT';
+  const year = new Date().getFullYear();
+  const autoCodePreview = editingId ? editingCode : `ANN-${year}-${countryCode}-AUTO`;
 
   async function loadProjects() {
-    const [{ data: pData }, { data: oData }] = await Promise.all([
-      supabase.from('projects').select('*').order('created_at', { ascending: false }),
-      supabase.from('client_offers').select('project_id, subtotal_ex_vat, include_in_budget'),
-    ]);
-    setProjects(pData || []);
-    setOffers(oData || []);
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('projects')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      setErrorMsg(`Greška pri učitavanju: ${error.message}`);
+    } else {
+      setProjects(data || []);
+    }
+    setLoading(false);
   }
 
-  useEffect(() => { loadProjects(); }, []);
+  useEffect(() => {
+    loadProjects();
+  }, []);
 
-  const offerTotalsByProject = useMemo(() => {
-    const map: Record<string, { sum: number; count: number }> = {};
-    for (const o of offers) {
-      if (!o.project_id || o.include_in_budget === false) continue;
-      if (!map[o.project_id]) map[o.project_id] = { sum: 0, count: 0 };
-      map[o.project_id].sum += Number(o.subtotal_ex_vat || 0);
-      map[o.project_id].count += 1;
-    }
-    return map;
-  }, [offers]);
+  function resetForm() {
+    setEditingId(null);
+    setEditingCode('');
+    setEditingBudget(null);
+    setName('');
+    setDestination('United Kingdom');
+    setProjectType('Hospitality / Hotel');
+    setIncoterms('DDP');
+    setCurrency('EUR');
+    setTargetDeliveryDate('');
+    setProjectManager('Dimitrije Mijović');
+    setNotes('');
+  }
 
-  async function handleSubmit(e: FormEvent) {
+  function startEdit(p: any) {
+    setEditingId(p.id);
+    setEditingCode(p.project_code || '');
+    setEditingBudget(p.estimated_value ?? null);
+    setName(p.name || '');
+    setDestination(p.destination_country || 'United Kingdom');
+    setProjectType(p.project_type || 'Hospitality / Hotel');
+    setIncoterms(p.incoterms || 'DDP');
+    setCurrency(p.currency || 'EUR');
+    setTargetDeliveryDate(p.target_delivery_date ? String(p.target_delivery_date).slice(0, 10) : '');
+    setProjectManager(p.project_manager || 'Dimitrije Mijović');
+    setNotes(p.notes || '');
+    setErrorMsg('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const payload = {
-      project_name: form.project_name.trim(),
-      destination_country: form.destination_country,
-      incoterms: form.incoterms,
-      currency: form.currency,
+    if (!name.trim()) {
+      setErrorMsg('Naziv projekta je obavezan.');
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg('');
+
+    const payload: Record<string, any> = {
+      name: name.trim(),
+      destination_country: destination,
+      project_type: projectType,
+      incoterms,
+      currency,
+      target_delivery_date: targetDeliveryDate || null,
+      project_manager: projectManager.trim() || null,
+      notes: notes.trim() || null,
     };
 
     if (editingId) {
       const { error } = await supabase.from('projects').update(payload).eq('id', editingId);
-      if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
-      setStatus(tx(`Projekat ${editingCode} ažuriran.`, `Project ${editingCode} updated.`));
-      setEditingId(null);
-      setEditingCode('');
+      if (error) {
+        setErrorMsg(`Greška: ${error.message}`);
+      } else {
+        resetForm();
+        await loadProjects();
+      }
     } else {
-      const { data, error } = await supabase
-        .from('projects')
-        .insert({
-        estimated_value: estimatedValueInput ? Number(estimatedValueInput) : null, ...payload, project_code: 'AUTO', current_gate: 'G0', overall_rag: 'AMBER' })
-        .select('project_code')
-        .single();
-      if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
-      setStatus(tx(`Projekat kreiran sa šifrom: ${data.project_code}`, `Project created with code: ${data.project_code}`));
+      const seq = String(projects.length + 1).padStart(3, '0');
+      payload.project_code = `ANN-${year}-${countryCode}-${seq}`;
+      payload.current_gate = 'G0';
+
+      const { error } = await supabase.from('projects').insert(payload);
+      if (error) {
+        setErrorMsg(`Greška: ${error.message}`);
+      } else {
+        resetForm();
+        await loadProjects();
+      }
     }
-    setForm(emptyForm);
-    loadProjects();
+
+    setSaving(false);
   }
 
-  function startEdit(p: Project) {
-    setEditingId(p.id);
-    setEditingCode(p.project_code);
-    setForm({
-      project_name: p.project_name || '',
-      destination_country: p.destination_country || 'United Kingdom',
-      incoterms: p.incoterms || 'DDP',
-      currency: p.currency || 'EUR',
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  async function handleDelete(id: string, code: string) {
+    if (!confirm(`Obrisati projekat ${code}?`)) return;
+    const { error } = await supabase.from('projects').delete().eq('id', id);
+    if (error) setErrorMsg(`Greška pri brisanju: ${error.message}`);
+    else await loadProjects();
   }
-
-  async function handleDelete(p: Project) {
-    const ok = window.confirm(tx(`Obrisati projekat ${p.project_code} (${p.project_name})? Šifra se neće ponovo koristiti.`, `Delete project ${p.project_code} (${p.project_name})? The code will never be reused.`));
-    if (!ok) return;
-    const { error } = await supabase.from('projects').delete().eq('id', p.id);
-    if (error) { setStatus(`${tx('Brisanje blokirano', 'Delete blocked')}:${error.message}`); return; }
-    setStatus(tx(`Projekat ${p.project_code} obrisan.`, `Project ${p.project_code} deleted.`));
-    loadProjects();
-  }
-
-  const codePreview = editingId
-    ? editingCode
-    : `ANN-${new Date().getFullYear()}-${previewCountryCode(form.destination_country)}-AUTO`;
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-7xl mx-auto p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">{tx('Projekti (G0–G7)', 'Projects (G0–G7)')}</h1>
-        <p className="text-sm text-slate-500">{tx('Upravljanje projektima, Stage-Gate fazama i RAG kontrolama', 'Manage projects, Stage-Gate phases, and RAG controls')}</p>
+        <h1 className="text-2xl font-bold text-slate-900">Projekti (G0–G7)</h1>
+        <p className="text-sm text-slate-500">Upravljanje projektima, Stage-Gate fazama i RAG kontrolama</p>
       </div>
 
-      {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm">{status}</div>}
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorMsg}
+        </div>
+      )}
 
-      <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-        <div className="font-semibold text-sm">{editingId ? tx('Izmjena projekta', 'Edit Project') : tx('Novi projekat', 'New Project')}</div>
+      <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 shadow-sm">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-slate-900">
+            {editingId ? `Izmjena projekta (${editingCode})` : 'Novi projekat'}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs text-slate-500 hover:text-slate-900 underline"
+            >
+              Otkaži izmjenu
+            </button>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra projekta (automatski)', 'Project Code (Auto)')}</label>
-</div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms (2020)</label>
-            <select value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              {INCOTERMS_2020.map((inc) => <option key={inc} value={inc}>{inc}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label>
-            <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              {CURRENCIES_TOP10.map((cur) => <option key={cur} value={cur}>{cur}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Vrijednost projekta (automatski)
-            </label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Šifra projekta (automatski)</label>
             <input
               type="text"
               readOnly
-              value={estimatedValueInput ? `${Number(estimatedValueInput).toLocaleString()} EUR` : 'Iz čekiranih ponuda'}
-              title="Vrijednost se automatski povlači iz čekiranih ponuda"
-              className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-600 cursor-not-allowed"
+              value={autoCodePreview}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-700 font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Naziv projekta *</label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="npr. NUMA Hotel London — FF&E"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Destinacija (država)</label>
+            <select
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+            >
+              {COUNTRIES.map((c) => (
+                <option key={c.code} value={c.label}>{c.label}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Tip projekta</label>
+            <select
+              value={projectType}
+              onChange={(e) => setProjectType(e.target.value)}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+            >
+              {PROJECT_TYPES.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms (2020)</label>
+            <select
+              value={incoterms}
+              onChange={(e) => setIncoterms(e.target.value)}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+            >
+              {INCOTERMS.map((i) => (
+                <option key={i} value={i}>{i}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Valuta</label>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Ciljni rok isporuke</label>
+            <input
+              type="date"
+              value={targetDeliveryDate}
+              onChange={(e) => setTargetDeliveryDate(e.target.value)}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Projektni menadžer</label>
+            <input
+              type="text"
+              value={projectManager}
+              onChange={(e) => setProjectManager(e.target.value)}
+              placeholder="Ime i prezime"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Vrijednost projekta (automatski)</label>
+            <input
+              type="text"
+              readOnly
+              value={editingBudget ? `${Number(editingBudget).toLocaleString()} ${currency}` : 'Iz čekiranih ponuda'}
+              title="Automatski obračun iz čekiranih ponuda u radnom prostoru projekta"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-500 cursor-not-allowed"
             />
           </div>
         </div>
-        <div className="flex gap-2 justify-end">
-          {editingId && (
-            <button type="button" onClick={() => { setEditingId(null); setEditingCode(''); setForm(emptyForm); }} className="px-4 py-2 rounded-lg border text-sm">
-              {tx('Otkaži', 'Cancel')}
-            </button>
-          )}
-<button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">
-            {editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('+ Kreiraj projekat', '+ Create Project')}
+
+        <div className="flex flex-col md:flex-row gap-4 items-end">
+          <div className="flex-1 w-full">
+            <label className="block text-xs font-medium text-slate-600 mb-1">Napomene / ključni zahtjevi (opciono)</label>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="npr. UKCA/BS 5852 sertifikati, SGS inspekcija, mock-up soba..."
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap disabled:opacity-50"
+          >
+            {saving ? 'Čuvanje...' : editingId ? 'Sačuvaj izmjene' : '+ Kreiraj projekat'}
           </button>
         </div>
       </form>
 
-      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto shadow-sm">
         <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+          <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
             <tr>
-              <th className="px-4 py-3">{tx('Šifra', 'Code')}</th>
-              <th className="px-4 py-3">{tx('Naziv', 'Name')}</th>
-              <th className="px-4 py-3">{tx('Destinacija', 'Destination')}</th>
-              <th className="px-4 py-3">{tx('Budžet (iz ponuda · info)', 'Budget (from offers · info)')}</th>
+              <th className="px-4 py-3">Šifra</th>
+              <th className="px-4 py-3">Naziv</th>
+              <th className="px-4 py-3">Destinacija</th>
+              <th className="px-4 py-3">Budžet (iz ponuda · info)</th>
               <th className="px-4 py-3">Gate</th>
               <th className="px-4 py-3">RAG</th>
-              <th className="px-4 py-3 text-right">{tx('Akcije', 'Actions')}</th>
+              <th className="px-4 py-3 text-right">Akcije</th>
             </tr>
           </thead>
-          <tbody className="divide-y">
-            {projects.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">{tx('Nema unesenih projekata.', 'No projects found.')}</td></tr>
-            ) : projects.map((p) => {
-              const oStats = offerTotalsByProject[p.id];
-              return (
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">Učitavanje projekata...</td>
+              </tr>
+            ) : projects.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">Nema unesenih projekata.</td>
+              </tr>
+            ) : (
+              projects.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-mono font-semibold"><Link href={`/projects/${p.id}`} className="text-emerald-700 hover:underline">{p.project_code}</Link></td>
-                  <td className="px-4 py-3">{p.project_name}</td>
-                  <td className="px-4 py-3">{p.destination_country || '-'}</td>
+                  <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-800">{p.project_code}</td>
                   <td className="px-4 py-3">
-                    {oStats && oStats.count > 0 ? (
-                      <div>
-                        <div className="font-semibold text-emerald-700">{oStats.sum.toLocaleString()} {p.currency || 'EUR'}</div>
-                        <div className="text-xs text-slate-500">{tx(`${oStats.count} ponuda (EX VAT)`, `${oStats.count} offer(s) (EX VAT)`)}</div>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-slate-400">{tx('Čeka ponude', 'Awaiting offers')}</span>
-                    )}
+                    <Link href={`/projects/${p.id}`} className="font-medium text-slate-900 hover:text-emerald-700">
+                      {p.name}
+                    </Link>
+                    <div className="text-xs text-slate-500">
+                      {[p.project_type, p.project_manager, p.target_delivery_date ? `Rok: ${String(p.target_delivery_date).slice(0, 10)}` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
                   </td>
-                  <td className="px-4 py-3 font-semibold">{p.current_gate || 'G0'}</td>
+                  <td className="px-4 py-3 text-slate-700">
+                    {p.destination_country || '-'}
+                    <div className="text-xs text-slate-400">{p.incoterms || 'DDP'} · {p.currency || 'EUR'}</div>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-slate-800">
+                    {p.estimated_value ? `${Number(p.estimated_value).toLocaleString()} ${p.currency || 'EUR'}` : '—'}
+                  </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded text-xs font-bold ${p.overall_rag === 'RED' ? 'bg-red-100 text-red-700' : p.overall_rag === 'GREEN' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                      {p.overall_rag || 'AMBER'}
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-semibold">
+                      {p.current_gate || 'G0'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right space-x-2">
-                    <Link href={`/projects/${p.id}`} className="px-2.5 py-1 rounded bg-slate-900 text-white text-xs font-medium">{tx('Otvori', 'Open')}</Link>
-                    <button type="button" onClick={() => startEdit(p)} className="px-2.5 py-1 rounded border text-xs font-medium">{tx('Izmijeni', 'Edit')}</button>
-                    <button type="button" onClick={() => handleDelete(p)} className="px-2.5 py-1 rounded border border-red-200 text-red-600 text-xs font-medium">{tx('Obriši', 'Delete')}</button>
+                  <td className="px-4 py-3">
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${ragBadge(p.overall_rag)}`}>
+                      {p.overall_rag || 'PENDING'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                    <Link
+                      href={`/projects/${p.id}`}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-medium"
+                    >
+                      Otvori
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => startEdit(p)}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 text-xs"
+                    >
+                      Izmijeni
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(p.id, p.project_code)}
+                      className="px-2.5 py-1 rounded-lg border border-red-200 text-red-700 text-xs"
+                    >
+                      Obriši
+                    </button>
                   </td>
                 </tr>
-              );
-            })}
+              ))
+            )}
           </tbody>
         </table>
       </div>
