@@ -281,6 +281,34 @@ export default function UnifiedOffersPage() {
     XLSX.writeFile(wb, `${form.offer_code}_Annectit_Offer_${lang.toUpperCase()}.xlsx`);
   }
 
+  
+  async function loadProjectBoq() {
+    if (!form.project_id) {
+      setStatus(tx("Prvo izaberite projekat iz padajućeg menija.", "Please select a project from the dropdown first."));
+      return;
+    }
+    const { data, error } = await supabase.from("boq_items").select("*").eq("project_id", form.project_id).order("created_at", { ascending: true });
+    if (error) { setStatus(`${tx("Greška", "Error")}: ${error.message}`); return; }
+    if (!data || data.length === 0) {
+      setStatus(tx("Izabrani projekat nema unesenih BOQ stavki.", "Selected project has no BOQ items."));
+      return;
+    }
+    const mapped = data.map((b: any) => ({
+      code: b.annectit_item_code || "",
+      description: b.description || "",
+      qty: Number(b.order_qty || b.boq_qty || 1),
+      unit: b.unit || "kom",
+      factory_price: 0,
+      cbm: 0,
+    }));
+    setItems((prev: any[]) => [...prev, ...mapped]);
+    setStatus(tx(`Učitano ${mapped.length} stavki iz BOQ-a projekta.`, `Loaded ${mapped.length} items from project BOQ.`));
+  }
+
+  function addManualOfferRow() {
+    setItems((prev: any[]) => [...prev, { code: "", description: "", qty: 1, unit: "kom", factory_price: 0, cbm: 0 }]);
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3 print:hidden">
@@ -297,32 +325,22 @@ export default function UnifiedOffersPage() {
       {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm print:hidden">{status}</div>}
 
       <form onSubmit={handleSaveOffer} className="bg-white p-5 rounded-xl border border-slate-200 space-y-5 print:hidden">
-        <div className="flex gap-2 border-b pb-3">
-          {(['MANUAL', 'EXCEL', 'PDF'] as const).map((t) => (
-            <button key={t} type="button" onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium ${tab === t ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}>
-              {t === 'MANUAL' ? tx('Ručni unos / Projekat', 'Manual / Project') : t === 'EXCEL' ? tx('Excel Import (.xlsx)', 'Excel Import (.xlsx)') : tx('PDF Import (AI)', 'PDF Import (AI)')}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'MANUAL' && (
-          <div className="flex flex-wrap gap-3 items-center">
-            <button type="button" onClick={addEmptyRow} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{tx('+ Dodaj stavku', '+ Add Item')}</button>
-            {form.project_id && <button type="button" onClick={() => loadFromProject(form.project_id)} className="px-4 py-2 rounded-lg border text-sm font-medium">{tx('Učitaj iz BOQ projekta', 'Load from Project BOQ')}</button>}
-          </div>
-        )}
-        {tab === 'EXCEL' && (
-          <label className="inline-block px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium cursor-pointer">
-            {tx('+ Izaberi fabrički Excel (.xlsx / .csv)', '+ Choose Factory Excel (.xlsx / .csv)')}
+        <div className="flex flex-wrap items-center gap-2 pb-3 border-b">
+          <button type="button" onClick={addManualOfferRow} className="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium">
+            {tx("+ Dodaj stavku ručno", "+ Add Item Manually")}
+          </button>
+          <button type="button" onClick={loadProjectBoq} disabled={!form.project_id} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-medium disabled:opacity-40">
+            {tx("+ Učitaj iz BOQ-a projekta", "+ Load from Project BOQ")}
+          </button>
+          <label className="px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium cursor-pointer">
+            {tx("+ Uvezi fabrički Excel (.xlsx / .csv)", "+ Import Factory Excel (.xlsx / .csv)")}
             <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} className="hidden" />
           </label>
-        )}
-        {tab === 'PDF' && (
-          <label className="inline-block px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium cursor-pointer">
-            {loadingPdf ? tx('Obrada PDF-a...', 'Parsing PDF...') : tx('+ Izaberi fabrički PDF (.pdf)', '+ Choose Factory PDF (.pdf)')}
+          <label className="px-3.5 py-2 rounded-lg bg-emerald-700 text-white text-sm font-medium cursor-pointer">
+            {loadingPdf ? tx("Obrada PDF-a...", "Parsing PDF...") : tx("+ Uvezi fabrički PDF (AI)", "+ Import Factory PDF (AI)")}
             <input type="file" accept=".pdf" onChange={handlePdfUpload} disabled={loadingPdf} className="hidden" />
           </label>
-        )}
+        </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra ponude', 'Offer Code')}</label><input readOnly value={form.offer_code === 'AUTO' ? `OFF-${new Date().getFullYear()}-AUTO` : form.offer_code} className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 font-mono text-slate-600" /></div>
