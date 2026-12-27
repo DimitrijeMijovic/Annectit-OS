@@ -1,3 +1,4 @@
+export const maxDuration = 60;
 import { attachQaCrossCheck } from '@/lib/securityGuards';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
@@ -107,7 +108,7 @@ Return ONLY valid JSON matching this exact schema:
 
     const aiData = await aiRes.json();
     const rawText = aiData?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) return NextResponse.json({ error: 'AI nije vratio odgovor. Provjerite GEMINI_API_KEY ili veličinu fajlova.' }, { status: 500 });
+    if (!rawText) { const apiErr = aiData?.error?.message || aiData?.candidates?.[0]?.finishReason || `HTTP ${aiRes.status}`; return NextResponse.json({ error: `Gemini API: ${apiErr}` }, { status: 500 }); }
 
     const parsed = JSON.parse(rawText);
 
