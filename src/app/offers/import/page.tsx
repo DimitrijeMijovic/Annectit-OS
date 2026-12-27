@@ -85,7 +85,7 @@ export default function ExcelOfferImportPage() {
           .map((row, idx) => {
             const desc = String(pickField(row, ['description', 'product', 'item name', 'name', 'spec', 'model', 'opis', 'naziv'])).trim();
             const qty = parseNum(pickField(row, ['qty', 'quantity', 'kol', 'pcs', 'amount']));
-            const price = parseNum(pickField(row, ['unit price', 'fob', 'exw', 'price', 'cijena', 'cena', 'usd', 'rmb']));
+            const price = parseNum(pickField(row, ['unit price', 'fob', 'exw', 'price', 'cijena', 'cijena', 'usd', 'rmb']));
             const unit = String(pickField(row, ['unit', 'uom', 'jed']) || 'pcs').trim();
             const cbm = parseNum(pickField(row, ['cbm', 'volume', 'm3']));
             if (!desc && price <= 0) return null;
