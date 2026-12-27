@@ -1,7 +1,16 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(_req: Request, {
+    // HARD-STOP: Blokada Factory RFQ dok QA kontrolor ne odobri projekat
+    const { data: projQa } = await supabase.from("projects").select("qa_status").eq("id", id).single();
+    if (projQa && projQa.qa_status !== 'APPROVED') {
+      return NextResponse.json(
+        { error: "HARD-STOP: Factory RFQ je blokiran dok QA kontrolor ne postavi status na APPROVED." },
+        { status: 403 }
+      );
+    }
+ params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: projectId } = await params;
     const supabase = createClient(
