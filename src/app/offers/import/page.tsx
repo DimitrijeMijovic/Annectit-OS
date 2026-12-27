@@ -118,6 +118,129 @@ export default function ExcelOfferImportPage() {
     const fx = Number(form.fx_rate || 1);
     const fxBuf = Number(form.fx_buffer_pct || 0);
     const extra = Number(form.freight_cost || 0) + Number(form.customs_cost || 0) + Number(form.qc_cost || 0);
+    const markup = 1 + (Number(form
+git add src/app/offers/import/page.tsx && git commit -m "Add clear labels to all Excel offer import fields" && git push
+cat << 'EOF' > src/app/offers/import/page.tsx
+'use client';
+
+import { useEffect, useMemo, useState, ChangeEvent, FormEvent } from 'react';
+import * as XLSX from 'xlsx';
+import { createClient } from '@/lib/supabase/client';
+
+interface ImportedItem {
+  annectitCode: string;
+  description: string;
+  unit: string;
+  qty: number;
+  factoryUnitPrice: number;
+  cbm: number;
+}
+
+interface ProjectOpt {
+  id: string;
+  project_code: string;
+  project_name: string;
+  currency: string | null;
+  incoterms: string | null;
+}
+
+function parseNum(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (!val) return 0;
+  const cleaned = String(val).replace(/[^0-9.,-]/g, '').replace(/,/g, '');
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function pickField(row: Record<string, unknown>, keys: string[]): unknown {
+  const entries = Object.entries(row);
+  for (const k of keys) {
+    const found = entries.find(([col]) => col.toLowerCase().includes(k));
+    if (found && found[1] !== undefined && found[1] !== '') return found[1];
+  }
+  return '';
+}
+
+export default function ExcelOfferImportPage() {
+  const supabase = createClient();
+  const [projects, setProjects] = useState<ProjectOpt[]>([]);
+  const [items, setItems] = useState<ImportedItem[]>([]);
+  const [fileName, setFileName] = useState('');
+  const [status, setStatus] = useState('');
+
+  const [form, setForm] = useState({
+    offer_code: 'OFF-2026-001',
+    project_id: '',
+    incoterms: 'DDP',
+    currency: 'EUR',
+    valid_until: '',
+    fx_rate: '0.92',
+    fx_buffer_pct: '3',
+    freight_cost: '0',
+    customs_cost: '0',
+    qc_cost: '0',
+    opex_pct: '5',
+    margin_pct: '20',
+    vat_rate_pct: '20',
+  });
+
+  useEffect(() => {
+    supabase
+      .from('projects')
+      .select('id, project_code, project_name, currency, incoterms')
+      .order('created_at', { ascending: false })
+      .then(({ data }) => setProjects(data || []));
+  }, []);
+
+  function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    setStatus('Učitavanje Excel fajla...');
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = new Uint8Array(ev.target?.result as ArrayBuffer);
+        const wb = XLSX.read(data, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+
+        const parsed: ImportedItem[] = rows
+          .map((row, idx) => {
+            const desc = String(
+              pickField(row, ['description', 'product', 'item name', 'name', 'spec', 'model', 'opis', 'naziv'])
+            ).trim();
+            const qty = parseNum(pickField(row, ['qty', 'quantity', 'kol', 'pcs', 'amount']));
+            const price = parseNum(pickField(row, ['unit price', 'fob', 'exw', 'price', 'cijena', 'cena', 'usd', 'rmb']));
+            const unit = String(pickField(row, ['unit', 'uom', 'jed']) || 'pcs').trim();
+            const cbm = parseNum(pickField(row, ['cbm', 'volume', 'm3']));
+
+            if (!desc && price <= 0) return null;
+            return {
+              annectitCode: `ANN-${String(idx + 1).padStart(3, '0')}`,
+              description: desc || `Stavka ${idx + 1}`,
+              unit,
+              qty: qty > 0 ? qty : 1,
+              factoryUnitPrice: price,
+              cbm,
+            };
+          })
+          .filter((x): x is ImportedItem => x !== null);
+
+        setItems(parsed);
+        setStatus(`Učitano ${parsed.length} stavki. Podaci o fabrici su uklonjeni (Firewall).`);
+      } catch (err) {
+        setStatus(`Greška pri čitanju fajla: ${String(err)}`);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  const calc = useMemo(() => {
+    const fx = Number(form.fx_rate || 1);
+    const fxBuf = Number(form.fx_buffer_pct || 0);
+    const extra = Number(form.freight_cost || 0) + Number(form.customs_cost || 0) + Number(form.qc_cost || 0);
     const markup = 1 + (Number(form.opex_pct || 0) + Number(form.margin_pct || 0)) / 100;
 
     const baseLines = items.map((it) => {
@@ -222,27 +345,63 @@ export default function ExcelOfferImportPage() {
           <span className="text-xs text-slate-500">{fileName || 'Nije izabran fajl'}</span>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <input required placeholder="Šifra ponude" value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <select value={form.project_id} onChange={(e) => {
-            const p = projects.find((x) => x.id === e.target.value);
-            setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms });
-          }} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="">-- Projekat (opciono) --</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}
-          </select>
-          <input placeholder="Valuta (EUR/GBP/USD)" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Šifra ponude</label>
+            <input required value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Projekat</label>
+            <select value={form.project_id} onChange={(e) => {
+              const p = projects.find((x) => x.id === e.target.value);
+              setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms });
+            }} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <option value="">-- Opciono --</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Valuta ponude</label>
+            <input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Važi do</label>
+            <input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
 
-          <input type="number" step="0.0001" placeholder="FX kurs (npr. 0.92)" value={form.fx_rate} onChange={(e) => setForm({ ...form, fx_rate: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.1" placeholder="FX Buffer %" value={form.fx_buffer_pct} onChange={(e) => setForm({ ...form, fx_buffer_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.01" placeholder="Transport (Freight)" value={form.freight_cost} onChange={(e) => setForm({ ...form, freight_cost: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.01" placeholder="Carina i špedicija" value={form.customs_cost} onChange={(e) => setForm({ ...form, customs_cost: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">FX kurs (npr. USD → EUR)</label>
+            <input type="number" step="0.0001" value={form.fx_rate} onChange={(e) => setForm({ ...form, fx_rate: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">FX Buffer (%)</label>
+            <input type="number" step="0.1" value={form.fx_buffer_pct} onChange={(e) => setForm({ ...form, fx_buffer_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Transport / Freight ({form.currency})</label>
+            <input type="number" step="0.01" value={form.freight_cost} onChange={(e) => setForm({ ...form, freight_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Carina i špedicija ({form.currency})</label>
+            <input type="number" step="0.01" value={form.customs_cost} onChange={(e) => setForm({ ...form, customs_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
 
-          <input type="number" step="0.01" placeholder="QC / SGS" value={form.qc_cost} onChange={(e) => setForm({ ...form, qc_cost: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.1" placeholder="OPEX %" value={form.opex_pct} onChange={(e) => setForm({ ...form, opex_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.1" placeholder="Marža %" value={form.margin_pct} onChange={(e) => setForm({ ...form, margin_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.1" placeholder="VAT %" value={form.vat_rate_pct} onChange={(e) => setForm({ ...form, vat_rate_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">QC / SGS inspekcija ({form.currency})</label>
+            <input type="number" step="0.01" value={form.qc_cost} onChange={(e) => setForm({ ...form, qc_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">OPEX (%)</label>
+            <input type="number" step="0.1" value={form.opex_pct} onChange={(e) => setForm({ ...form, opex_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Annectit marža (%)</label>
+            <input type="number" step="0.1" value={form.margin_pct} onChange={(e) => setForm({ ...form, margin_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">VAT / PDV (%)</label>
+            <input type="number" step="0.1" value={form.vat_rate_pct} onChange={(e) => setForm({ ...form, vat_rate_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-lg bg-slate-50 border text-sm">
