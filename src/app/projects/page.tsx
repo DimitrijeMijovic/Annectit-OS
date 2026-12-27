@@ -4,6 +4,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useLang } from '@/lib/i18n';
+import { COUNTRIES, CURRENCIES_TOP10, INCOTERMS_2020 } from '@/lib/options';
 
 interface Project {
   id: string;
@@ -19,7 +20,7 @@ interface Project {
 
 const emptyForm = {
   project_name: '',
-  destination_country: 'UK',
+  destination_country: 'United Kingdom',
   incoterms: 'DDP',
   currency: 'EUR',
   target_budget: '',
@@ -58,9 +59,9 @@ export default function ProjectsPage() {
     e.preventDefault();
     const payload = {
       project_name: form.project_name.trim(),
-      destination_country: form.destination_country.trim() || null,
-      incoterms: form.incoterms.trim() || 'DDP',
-      currency: form.currency.trim() || 'EUR',
+      destination_country: form.destination_country,
+      incoterms: form.incoterms,
+      currency: form.currency,
       target_budget: form.target_budget ? Number(form.target_budget) : null,
     };
 
@@ -88,7 +89,7 @@ export default function ProjectsPage() {
     setEditingCode(p.project_code);
     setForm({
       project_name: p.project_name || '',
-      destination_country: p.destination_country || '',
+      destination_country: p.destination_country || 'United Kingdom',
       incoterms: p.incoterms || 'DDP',
       currency: p.currency || 'EUR',
       target_budget: p.target_budget ? String(p.target_budget) : '',
@@ -101,7 +102,7 @@ export default function ProjectsPage() {
     if (!ok) return;
     const { error } = await supabase.from('projects').delete().eq('id', p.id);
     if (error) {
-      setStatus(`${tx('Brisanje blokirano (povezani zapisi ili RLS)', 'Delete blocked (linked records or RLS)')}: ${error.message}`);
+      setStatus(`${tx('Brisanje blokirano', 'Delete blocked')}: ${error.message}`);
       return;
     }
     setStatus(tx(`Projekat ${p.project_code} obrisan.`, `Project ${p.project_code} deleted.`));
@@ -134,15 +135,21 @@ export default function ProjectsPage() {
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Destinacija (država)', 'Destination Country')}</label>
-            <input value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            <select value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              {COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms</label>
-            <input value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms (2020)</label>
+            <select value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              {INCOTERMS_2020.map((inc) => <option key={inc} value={inc}>{inc}</option>)}
+            </select>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label>
-            <input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              {CURRENCIES_TOP10.map((cur) => <option key={cur} value={cur}>{cur}</option>)}
+            </select>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Ciljni budžet', 'Target Budget')}</label>
