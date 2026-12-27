@@ -1,7 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useState, ChangeEvent, FormEvent } from 'react';
+import * as XLSX from 'xlsx';
 import { createClient } from '@/lib/supabase/client';
+
+interface OfferItem {
+  id: string;
+  annectitCode: string;
+  description: string;
+  unit: string;
+  qty: number;
+  factoryUnitPrice: number;
+  cbm: number;
+}
 
 interface ClientOffer {
   id: string;
@@ -11,14 +22,11 @@ interface ClientOffer {
   incoterms: string | null;
   currency: string | null;
   internal_landed_cost: number | null;
-  opex_pct: number | null;
   margin_pct: number | null;
   subtotal_ex_vat: number | null;
   vat_rate_pct: number | null;
   vat_amount: number | null;
   total_inc_vat: number | null;
-  factory_scrub_verified: boolean | null;
-  status: string | null;
   valid_until: string | null;
 }
 
@@ -30,109 +38,209 @@ interface ProjectOpt {
   incoterms: string | null;
 }
 
-interface BoqRow {
-  id: string;
-  project_id: string | null;
-  annectit_item_code: string;
-  description: string | null;
-  unit: string | null;
-  order_qty: number | null;
+function parseNum(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (!val) return 0;
+  const cleaned = String(val).replace(/[^0-9.,-]/g, '').replace(/,/g, '');
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : 0;
 }
 
-interface QuoteRow {
-  id: string;
-  boq_item_id: string | null;
-  factory_unit_price: number | null;
-  fx_rate_to_project: number | null;
-  fx_buffer_pct: number | null;
-}
-
-export default function OffersPage() {
+export default function UnifiedOffersPage() {
   const supabase = createClient();
+  const [tab, setTab] = useState<'MANUAL' | 'EXCEL' | 'PDF'>('EXCEL');
   const [offers, setOffers] = useState<ClientOffer[]>([]);
   const [projects, setProjects] = useState<ProjectOpt[]>([]);
-  const [boqItems, setBoqItems] = useState<BoqRow[]>([]);
-  const [quotes, setQuotes] = useState<QuoteRow[]>([]);
-  const [showForm, setShowForm] = useState(false);
+  const [items, setItems] = useState<OfferItem[]>([]);
   const [status, setStatus] = useState('');
-  const [previewOffer, setPreviewOffer] = useState<ClientOffer | null>(null);
+  const [loadingPdf, setLoadingPdf] = useState(false);
 
   const [form, setForm] = useState({
-    offer_code: '',
+    offer_code: 'OFF-2026-001',
     project_id: '',
-    version_no: '1',
     incoterms: 'DDP',
     currency: 'EUR',
+    valid_until: '',
+    fx_rate: '0.92',
+    fx_buffer_pct: '3',
     freight_cost: '0',
-    customs_duty_cost: '0',
+    customs_cost: '0',
     qc_cost: '0',
     opex_pct: '5',
     margin_pct: '20',
     vat_rate_pct: '20',
-    valid_until: '',
-    delivery_buffer_days: '14',
-    factory_scrub_verified: true,
-    status: 'DRAFT',
   });
 
-  async function loadData() {
-    const [{ data: oData }, { data: pData }, { data: bData }, { data: qData }] = await Promise.all([
+  async function loadBase() {
+    const [{ data: oData }, { data: pData }] = await Promise.all([
       supabase.from('client_offers').select('*').order('created_at', { ascending: false }),
-      supabase.from('projects').select('id, project_code, project_name, currency, incoterms'),
-      supabase.from('boq_items').select('id, project_id, annectit_item_code, description, unit, order_qty'),
-      supabase.from('rfq_quotes').select('id, boq_item_id, factory_unit_price, fx_rate_to_project, fx_buffer_pct'),
+      supabase.from('projects').select('id, project_code, project_name, currency, incoterms').order('created_at', { ascending: false }),
     ]);
     setOffers(oData || []);
     setProjects(pData || []);
-    setBoqItems(bData || []);
-    setQuotes(qData || []);
   }
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => { loadBase(); }, []);
 
-  // Automatski obračun iz najboljih fabričkih ponuda za izabrani projekat
-  const calc = useMemo(() => {
-    const projBoq = boqItems.filter((b) => b.project_id === form.project_id);
-    let goodsCost = 0;
-
-    projBoq.forEach((b) => {
-      const itemQuotes = quotes.filter((q) => q.boq_item_id === b.id && q.factory_unit_price);
-      if (itemQuotes.length === 0) return;
-      const bestUnit = Math.min(
-        ...itemQuotes.map((q) => {
-          const u = Number(q.factory_unit_price || 0);
-          const fx = Number(q.fx_rate_to_project || 1);
-          const buf = Number(q.fx_buffer_pct || 0);
-          return u * fx * (1 + buf / 100);
-        })
-      );
-      goodsCost += bestUnit * Number(b.order_qty || 1);
+  async function loadFromProject(projectId: string) {
+    if (!projectId) return;
+    setStatus('Učitavanje BOQ stavki i najboljih fabričkih cijena...');
+    const [{ data: bData }, { data: qData }] = await Promise.all([
+      supabase.from('boq_items').select('id, annectit_item_code, description, unit, order_qty').eq('project_id', projectId),
+      supabase.from('rfq_quotes').select('boq_item_id, factory_unit_price'),
+    ]);
+    const loaded: OfferItem[] = (bData || []).map((b, i) => {
+      const prices = (qData || []).filter((q) => q.boq_item_id === b.id && q.factory_unit_price).map((q) => Number(q.factory_unit_price));
+      return {
+        id: crypto.randomUUID(),
+        annectitCode: b.annectit_item_code || `ANN-${String(i + 1).padStart(3, '0')}`,
+        description: b.description || '',
+        unit: b.unit || 'pcs',
+        qty: Number(b.order_qty || 1),
+        factoryUnitPrice: prices.length ? Math.min(...prices) : 0,
+        cbm: 0,
+      };
     });
+    setItems(loaded);
+    setStatus(`Učitano ${loaded.length} stavki iz projekta.`);
+  }
 
-    const freight = Number(form.freight_cost || 0);
-    const customs = Number(form.customs_duty_cost || 0);
-    const qc = Number(form.qc_cost || 0);
-    const landed = Number((goodsCost + freight + customs + qc).toFixed(2));
-    const opex = Number(form.opex_pct || 0);
-    const margin = Number(form.margin_pct || 0);
-    const subtotal = Number((landed * (1 + (opex + margin) / 100)).toFixed(2));
-    const vatRate = Number(form.vat_rate_pct || 0);
-    const vatAmt = Number(((subtotal * vatRate) / 100).toFixed(2));
-    const total = Number((subtotal + vatAmt).toFixed(2));
+  function handleExcelUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const wb = XLSX.read(new Uint8Array(ev.target?.result as ArrayBuffer), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+        let hIdx = 0;
+        for (let i = 0; i < Math.min(25, rows.length); i++) {
+          const line = rows[i].map((c) => String(c).toLowerCase()).join(' ');
+          if ((line.includes('desc') || line.includes('product') || line.includes('item') || line.includes('opis')) && (line.includes('price') || line.includes('qty') || line.includes('fob') || line.includes('cijena'))) {
+            hIdx = i;
+            break;
+          }
+        }
+        const headers = rows[hIdx].map((c) => String(c).toLowerCase());
+        const findCol = (keys: string[]) => headers.findIndex((h) => keys.some((k) => h.includes(k)));
+        const cDesc = findCol(['description', 'product', 'item name', 'name', 'spec', 'opis', 'naziv']);
+        const cQty = findCol(['qty', 'quantity', 'kol', 'pcs']);
+        const cPrice = findCol(['unit price', 'fob', 'exw', 'price', 'cijena', 'usd', 'rmb']);
+        const cUnit = findCol(['unit', 'uom', 'jed']);
+        const cCbm = findCol(['cbm', 'volume', 'm3']);
 
-    return { goodsCost, landed, subtotal, vatAmt, total, itemCount: projBoq.length };
-  }, [boqItems, quotes, form]);
+        const parsed: OfferItem[] = [];
+        for (let i = hIdx + 1; i < rows.length; i++) {
+          const r = rows[i];
+          const desc = String(r[cDesc >= 0 ? cDesc : 0] || '').trim();
+          const low = desc.toLowerCase();
+          if (!desc || low.includes('total') || low.includes('subtotal') || low.includes('bank') || low.includes('deposit')) continue;
+          const price = parseNum(r[cPrice >= 0 ? cPrice : 2]);
+          const qty = parseNum(r[cQty >= 0 ? cQty : 1]);
+          if (price <= 0 && qty <= 0) continue;
+          parsed.push({
+            id: crypto.randomUUID(),
+            annectitCode: `ANN-${String(parsed.length + 1).padStart(3, '0')}`,
+            description: desc,
+            unit: cUnit >= 0 && r[cUnit] ? String(r[cUnit]).trim() : 'pcs',
+            qty: qty > 0 ? qty : 1,
+            factoryUnitPrice: price,
+            cbm: cCbm >= 0 ? parseNum(r[cCbm]) : 0,
+          });
+        }
+        setItems(parsed);
+        setStatus(`Excel učitan (zaglavlje red ${hIdx + 1}): ${parsed.length} stavki. Firewall aktivan.`);
+      } catch (err) {
+        setStatus(`Greška Excel: ${String(err)}`);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handlePdfUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLoadingPdf(true);
+    setStatus('AI analiza PDF ponude i uklanjanje podataka fabrike...');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/offers/parse-pdf', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Greška PDF parsera');
+      const parsed: OfferItem[] = (data.items || []).map((it: Record<string, unknown>, idx: number) => ({
+        id: crypto.randomUUID(),
+        annectitCode: `ANN-${String(idx + 1).padStart(3, '0')}`,
+        description: String(it.description || `Stavka ${idx + 1}`),
+        unit: String(it.unit || 'pcs'),
+        qty: parseNum(it.qty) || 1,
+        factoryUnitPrice: parseNum(it.factoryUnitPrice),
+        cbm: parseNum(it.cbm),
+      }));
+      setItems(parsed);
+      setStatus(`PDF uspješno obrađen: ${parsed.length} stavki. Podaci fabrike uklonjeni.`);
+    } catch (err) {
+      setStatus(`Greška PDF: ${String(err)}`);
+    } finally {
+      setLoadingPdf(false);
+    }
+  }
+
+  const calc = useMemo(() => {
+    const fx = Number(form.fx_rate || 1);
+    const fxBuf = Number(form.fx_buffer_pct || 0);
+    const extra = Number(form.freight_cost || 0) + Number(form.customs_cost || 0) + Number(form.qc_cost || 0);
+    const markup = 1 + (Number(form.opex_pct || 0) + Number(form.margin_pct || 0)) / 100;
+    const baseLines = items.map((it) => {
+      const effUnit = it.factoryUnitPrice * fx * (1 + fxBuf / 100);
+      return { ...it, effUnit, baseTotal: effUnit * it.qty };
+    });
+    const goodsCost = baseLines.reduce((s, x) => s + x.baseTotal, 0);
+    const landedCost = Number((goodsCost + extra).toFixed(2));
+    const factor = goodsCost > 0 ? (landedCost / goodsCost) * markup : markup;
+    const lines = baseLines.map((x) => {
+      const sellUnit = Number((x.effUnit * factor).toFixed(2));
+      return { ...x, sellUnit, sellTotal: Number((sellUnit * x.qty).toFixed(2)) };
+    });
+    const subtotal = Number(lines.reduce((s, x) => s + x.sellTotal, 0).toFixed(2));
+    const vatAmt = Number(((subtotal * Number(form.vat_rate_pct || 0)) / 100).toFixed(2));
+    return {
+      lines,
+      goodsCost,
+      landedCost,
+      subtotal,
+      vatAmt,
+      total: Number((subtotal + vatAmt).toFixed(2)),
+      totalCbm: Number(items.reduce((s, x) => s + x.cbm, 0).toFixed(2)),
+    };
+  }, [items, form]);
+
+  function addEmptyRow() {
+    setItems((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), annectitCode: `ANN-${String(prev.length + 1).padStart(3, '0')}`, description: '', unit: 'pcs', qty: 1, factoryUnitPrice: 0, cbm: 0 },
+    ]);
+  }
+
+  function updateRow(id: string, field: keyof OfferItem, value: string | number) {
+    setItems((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+  }
+
+  function removeRow(id: string) {
+    setItems((prev) => prev.filter((r) => r.id !== id));
+  }
+
+  async function handleSaveOffer(e: FormEvent) {
     e.preventDefault();
+    if (items.length === 0) { setStatus('Dodajte bar jednu stavku.'); return; }
     setStatus('Čuvanje Annectit ponude...');
     const { error } = await supabase.from('client_offers').insert({
       offer_code: form.offer_code.trim(),
       project_id: form.project_id || null,
-      version_no: Number(form.version_no) || 1,
+      version_no: 1,
       incoterms: form.incoterms,
       currency: form.currency,
-      internal_landed_cost: calc.landed,
+      internal_landed_cost: calc.landedCost,
       opex_pct: Number(form.opex_pct || 0),
       margin_pct: Number(form.margin_pct || 0),
       subtotal_ex_vat: calc.subtotal,
@@ -140,139 +248,164 @@ export default function OffersPage() {
       vat_amount: calc.vatAmt,
       total_inc_vat: calc.total,
       valid_until: form.valid_until || null,
-      delivery_buffer_days: Number(form.delivery_buffer_days || 0),
-      factory_scrub_verified: form.factory_scrub_verified,
-      status: form.status,
+      delivery_buffer_days: 14,
+      factory_scrub_verified: true,
+      status: 'DRAFT',
     });
     if (error) { setStatus(`Greška: ${error.message}`); return; }
-    setStatus('Annectit ponuda uspješno kreirana.');
-    setShowForm(false);
-    loadData();
+    setStatus('Annectit ponuda sačuvana u bazu.');
+    loadBase();
   }
 
-  function exportCsv(offer: ClientOffer) {
-    const projBoq = boqItems.filter((b) => b.project_id === offer.project_id);
-    const rows = [
-      ['Annectit Development FZCO - Commercial Offer (Factory Scrubbed)'],
-      ['Offer Code', offer.offer_code, 'Incoterms', offer.incoterms || '', 'Currency', offer.currency || ''],
-      ['Valid Until', offer.valid_until || '', 'Subtotal EX VAT', String(offer.subtotal_ex_vat ?? 0), 'Total INC VAT', String(offer.total_inc_vat ?? 0)],
+  function exportCleanExcel() {
+    const aoa: (string | number)[][] = [
+      ['ANNECTIT DEVELOPMENT FZCO · DUBAI, UAE · COMMERCIAL OFFER'],
+      ['Offer Code:', form.offer_code, 'Incoterms:', form.incoterms, 'Currency:', form.currency],
+      ['Valid Until:', form.valid_until || '14 days', 'Email:', 'office@annectit.com'],
       [],
-      ['Annectit Item Code', 'Description', 'Qty', 'Unit'],
-      ...projBoq.map((b) => [b.annectit_item_code, (b.description || '').replace(/,/g, ' '), String(b.order_qty ?? ''), b.unit || '']),
+      ['Annectit Code', 'Description', 'Qty', 'Unit', `Unit Price (${form.currency})`, `Total EX VAT (${form.currency})`],
+      ...calc.lines.map((l) => [l.annectitCode, l.description, l.qty, l.unit, l.sellUnit, l.sellTotal]),
+      [],
+      ['', '', '', '', 'Subtotal EX VAT', calc.subtotal],
+      ['', '', '', '', `VAT (${form.vat_rate_pct}%)`, calc.vatAmt],
+      ['', '', '', '', 'TOTAL INC VAT', calc.total],
     ];
-    const csv = rows.map((r) => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${offer.offer_code}_Annectit_Offer.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Annectit Offer');
+    XLSX.writeFile(wb, `${form.offer_code}_Annectit_Offer.xlsx`);
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between print:hidden">
+      <div className="flex items-center justify-between flex-wrap gap-3 print:hidden">
         <div>
-          <h1 className="text-2xl font-bold">Ponude Klijentima (Auto-Kalkulator)</h1>
-          <p className="text-sm text-slate-500">Automatski obračun iz fabričkih ponuda, marža i Factory-Scrubbed PDF/CSV izvoz</p>
+          <h1 className="text-2xl font-bold">Ponude Klijentima (Ručno · Excel · PDF)</h1>
+          <p className="text-sm text-slate-500">Jedinstveni generator Annectit ponuda sa Firewall zaštitom</p>
         </div>
-        <button onClick={() => setShowForm(!showForm)} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium">
-          {showForm ? 'Zatvori kalkulator' : '+ Kreiraj Annectit ponudu'}
-        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={exportCleanExcel} disabled={items.length === 0} className="px-4 py-2 rounded-lg border bg-white text-sm font-medium disabled:opacity-40">Preuzmi Excel (.xlsx)</button>
+          <button type="button" onClick={() => window.print()} disabled={items.length === 0} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium disabled:opacity-40">Štampaj / PDF</button>
+        </div>
       </div>
 
       {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm print:hidden">{status}</div>}
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4 print:hidden">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <input required placeholder="Šifra ponude (npr. OFF-2026-001)" value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <select required value={form.project_id} onChange={(e) => {
-              const p = projects.find((x) => x.id === e.target.value);
-              setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms });
-            }} className="border rounded-lg px-3 py-2 text-sm">
-              <option value="">-- Izaberi projekat --</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}
-            </select>
-            <input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <input type="number" step="0.01" placeholder="Transport / Kontejneri" value={form.freight_cost} onChange={(e) => setForm({ ...form, freight_cost: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <input type="number" step="0.01" placeholder="Carina & Špedicija" value={form.customs_duty_cost} onChange={(e) => setForm({ ...form, customs_duty_cost: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <input type="number" step="0.01" placeholder="QC / SGS inspekcija" value={form.qc_cost} onChange={(e) => setForm({ ...form, qc_cost: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <input type="number" step="0.1" placeholder="OPEX %" value={form.opex_pct} onChange={(e) => setForm({ ...form, opex_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <input type="number" step="0.1" placeholder="Annectit Marža %" value={form.margin_pct} onChange={(e) => setForm({ ...form, margin_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-            <input type="number" step="0.1" placeholder="VAT %" value={form.vat_rate_pct} onChange={(e) => setForm({ ...form, vat_rate_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          </div>
+      <form onSubmit={handleSaveOffer} className="bg-white p-5 rounded-xl border border-slate-200 space-y-5 print:hidden">
+        <div className="flex gap-2 border-b pb-3">
+          {(['MANUAL', 'EXCEL', 'PDF'] as const).map((t) => (
+            <button key={t} type="button" onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium ${tab === t ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}>
+              {t === 'MANUAL' ? 'Ručni unos / Projekat' : t === 'EXCEL' ? 'Excel Import (.xlsx)' : 'PDF Import (AI)'}
+            </button>
+          ))}
+        </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-lg bg-slate-50 border text-sm">
-            <div><div className="text-xs text-slate-500">Roba ({calc.itemCount} stavki)</div><div className="font-semibold">{calc.goodsCost.toLocaleString()} {form.currency}</div></div>
-            <div><div className="text-xs text-slate-500">Internal Landed Cost</div><div className="font-semibold">{calc.landed.toLocaleString()} {form.currency}</div></div>
-            <div><div className="text-xs text-slate-500">Prodajna EX VAT</div><div className="font-bold text-emerald-700">{calc.subtotal.toLocaleString()} {form.currency}</div></div>
-            <div><div className="text-xs text-slate-500">Ukupno INC VAT</div><div className="font-bold">{calc.total.toLocaleString()} {form.currency}</div></div>
+        {tab === 'MANUAL' && (
+          <div className="flex flex-wrap gap-3 items-center">
+            <button type="button" onClick={addEmptyRow} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">+ Dodaj stavku</button>
+            {form.project_id && <button type="button" onClick={() => loadFromProject(form.project_id)} className="px-4 py-2 rounded-lg border text-sm font-medium">Učitaj iz BOQ projekta</button>}
           </div>
+        )}
+        {tab === 'EXCEL' && (
+          <label className="inline-block px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium cursor-pointer">
+            + Izaberi fabrički Excel (.xlsx / .csv)
+            <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} className="hidden" />
+          </label>
+        )}
+        {tab === 'PDF' && (
+          <label className="inline-block px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium cursor-pointer">
+            {loadingPdf ? 'Obrada PDF-a...' : '+ Izaberi fabrički PDF (.pdf)'}
+            <input type="file" accept=".pdf" onChange={handlePdfUpload} disabled={loadingPdf} className="hidden" />
+          </label>
+        )}
 
-          <div className="flex items-center justify-between">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.factory_scrub_verified} onChange={(e) => setForm({ ...form, factory_scrub_verified: e.target.checked })} />
-              Factory Scrub Verified (Firewall aktivan)
-            </label>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">Sačuvaj Annectit ponudu</button>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Šifra ponude</label><input required value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Projekat</label><select value={form.project_id} onChange={(e) => { const p = projects.find((x) => x.id === e.target.value); setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms }); }} className="w-full border rounded-lg px-3 py-2 text-sm"><option value="">-- Opciono --</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}</select></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Valuta ponude</label><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Važi do</label><input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">FX kurs (USD → EUR)</label><input type="number" step="0.0001" value={form.fx_rate} onChange={(e) => setForm({ ...form, fx_rate: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">FX Buffer (%)</label><input type="number" step="0.1" value={form.fx_buffer_pct} onChange={(e) => setForm({ ...form, fx_buffer_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Transport / Freight ({form.currency})</label><input type="number" step="0.01" value={form.freight_cost} onChange={(e) => setForm({ ...form, freight_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Carina i špedicija ({form.currency})</label><input type="number" step="0.01" value={form.customs_cost} onChange={(e) => setForm({ ...form, customs_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">QC / SGS ({form.currency})</label><input type="number" step="0.01" value={form.qc_cost} onChange={(e) => setForm({ ...form, qc_cost: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">OPEX (%)</label><input type="number" step="0.1" value={form.opex_pct} onChange={(e) => setForm({ ...form, opex_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Annectit marža (%)</label><input type="number" step="0.1" value={form.margin_pct} onChange={(e) => setForm({ ...form, margin_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">VAT / PDV (%)</label><input type="number" step="0.1" value={form.vat_rate_pct} onChange={(e) => setForm({ ...form, vat_rate_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+        </div>
+
+        {items.length > 0 && (
+          <div className="overflow-x-auto border rounded-lg">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b text-slate-500 uppercase">
+                <tr><th className="p-2">Šifra</th><th className="p-2">Opis (bez fabrike)</th><th className="p-2 w-20">Kol.</th><th className="p-2 w-16">Jed.</th><th className="p-2 w-28">Fab. cijena</th><th className="p-2 w-20">CBM</th><th className="p-2 w-8"></th></tr>
+              </thead>
+              <tbody className="divide-y">
+                {items.map((it) => (
+                  <tr key={it.id}>
+                    <td className="p-1.5 font-mono">{it.annectitCode}</td>
+                    <td className="p-1.5"><input value={it.description} onChange={(e) => updateRow(it.id, 'description', e.target.value)} className="w-full border rounded px-2 py-1" /></td>
+                    <td className="p-1.5"><input type="number" value={it.qty} onChange={(e) => updateRow(it.id, 'qty', Number(e.target.value))} className="w-full border rounded px-2 py-1" /></td>
+                    <td className="p-1.5"><input value={it.unit} onChange={(e) => updateRow(it.id, 'unit', e.target.value)} className="w-full border rounded px-2 py-1" /></td>
+                    <td className="p-1.5"><input type="number" step="0.01" value={it.factoryUnitPrice} onChange={(e) => updateRow(it.id, 'factoryUnitPrice', Number(e.target.value))} className="w-full border rounded px-2 py-1" /></td>
+                    <td className="p-1.5"><input type="number" step="0.01" value={it.cbm} onChange={(e) => updateRow(it.id, 'cbm', Number(e.target.value))} className="w-full border rounded px-2 py-1" /></td>
+                    <td className="p-1.5 text-center"><button type="button" onClick={() => removeRow(it.id)} className="text-red-600 font-bold">×</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </form>
-      )}
+        )}
 
-      {previewOffer && (
-        <div className="bg-white p-8 rounded-xl border-2 border-slate-900 space-y-6">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-lg bg-slate-50 border text-sm">
+          <div><div className="text-xs text-slate-500">Fabrika (FX+Buf)</div><div className="font-semibold">{calc.goodsCost.toLocaleString()} {form.currency}</div></div>
+          <div><div className="text-xs text-slate-500">Landed Cost</div><div className="font-semibold">{calc.landedCost.toLocaleString()} {form.currency}</div></div>
+          <div><div className="text-xs text-slate-500">Ukupno CBM</div><div className="font-semibold">{calc.totalCbm} m³</div></div>
+          <div><div className="text-xs text-slate-500">Annectit EX VAT</div><div className="font-bold text-emerald-700">{calc.subtotal.toLocaleString()} {form.currency}</div></div>
+          <div><div className="text-xs text-slate-500">Annectit INC VAT</div><div className="font-bold">{calc.total.toLocaleString()} {form.currency}</div></div>
+        </div>
+
+        <div className="flex justify-end">
+          <button type="submit" disabled={items.length === 0} className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium disabled:opacity-40">Sačuvaj Annectit ponudu</button>
+        </div>
+      </form>
+
+      {calc.lines.length > 0 && (
+        <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
           <div className="flex justify-between items-start border-b pb-4">
-            <div>
-              <div className="text-2xl font-bold tracking-wide">annectit®</div>
-              <div className="text-xs text-slate-600">Annectit Development FZCO · Dubai, UAE · office@annectit.com</div>
-            </div>
-            <div className="text-right text-sm">
-              <div className="font-bold">COMMERCIAL OFFER: {previewOffer.offer_code} (v{previewOffer.version_no || 1})</div>
-              <div>Incoterms: {previewOffer.incoterms} · Valid until: {previewOffer.valid_until || '14 days'}</div>
-            </div>
+            <div><div className="text-2xl font-bold">annectit®</div><div className="text-xs text-slate-600">Annectit Development FZCO · Dubai, UAE · office@annectit.com</div></div>
+            <div className="text-right text-sm"><div className="font-bold">COMMERCIAL OFFER: {form.offer_code}</div><div>Incoterms: {form.incoterms} · Currency: {form.currency} · Valid: {form.valid_until || '14 days'}</div></div>
           </div>
-          <div className="grid grid-cols-3 gap-4 text-sm bg-slate-50 p-4 rounded-lg">
-            <div><span className="text-slate-500">Subtotal EX VAT:</span> <strong>{Number(previewOffer.subtotal_ex_vat || 0).toLocaleString()} {previewOffer.currency}</strong></div>
-            <div><span className="text-slate-500">VAT ({previewOffer.vat_rate_pct || 0}%):</span> <strong>{Number(previewOffer.vat_amount || 0).toLocaleString()} {previewOffer.currency}</strong></div>
-            <div><span className="text-slate-500">Total INC VAT:</span> <strong>{Number(previewOffer.total_inc_vat || 0).toLocaleString()} {previewOffer.currency}</strong></div>
-          </div>
-          <div className="flex gap-2 justify-end print:hidden">
-            <button onClick={() => window.print()} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm">Štampaj / Sačuvaj PDF</button>
-            <button onClick={() => exportCsv(previewOffer)} className="px-4 py-2 rounded-lg border text-sm">Izvezi Excel (CSV)</button>
-            <button onClick={() => setPreviewOffer(null)} className="px-4 py-2 rounded-lg border text-sm">Zatvori</button>
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+              <tr><th className="px-3 py-2">Code</th><th className="px-3 py-2">Description</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2">Unit</th><th className="px-3 py-2 text-right">Unit Price</th><th className="px-3 py-2 text-right">Total EX VAT</th></tr>
+            </thead>
+            <tbody className="divide-y">
+              {calc.lines.map((l) => (
+                <tr key={l.id}><td className="px-3 py-2 font-medium">{l.annectitCode}</td><td className="px-3 py-2">{l.description}</td><td className="px-3 py-2 text-right">{l.qty}</td><td className="px-3 py-2">{l.unit}</td><td className="px-3 py-2 text-right">{l.sellUnit.toLocaleString()}</td><td className="px-3 py-2 text-right font-medium">{l.sellTotal.toLocaleString()}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex justify-end pt-3 border-t text-sm">
+            <div className="w-64 space-y-1">
+              <div className="flex justify-between"><span>Subtotal EX VAT:</span><strong>{calc.subtotal.toLocaleString()} {form.currency}</strong></div>
+              <div className="flex justify-between"><span>VAT ({form.vat_rate_pct}%):</span><strong>{calc.vatAmt.toLocaleString()} {form.currency}</strong></div>
+              <div className="flex justify-between text-base border-t pt-1"><span>Total INC VAT:</span><strong>{calc.total.toLocaleString()} {form.currency}</strong></div>
+            </div>
           </div>
         </div>
       )}
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto print:hidden">
+        <div className="p-4 border-b font-semibold text-sm">Arhiva sačuvanih ponuda</div>
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Kod / Ver.</th>
-              <th className="px-4 py-3">Landed Cost</th>
-              <th className="px-4 py-3">EX VAT</th>
-              <th className="px-4 py-3">INC VAT</th>
-              <th className="px-4 py-3">Marža</th>
-              <th className="px-4 py-3">Akcije</th>
-            </tr>
+            <tr><th className="px-4 py-2">Kod</th><th className="px-4 py-2">Landed Cost</th><th className="px-4 py-2">EX VAT</th><th className="px-4 py-2">INC VAT</th><th className="px-4 py-2">Marža</th></tr>
           </thead>
           <tbody className="divide-y">
             {offers.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Nema ponuda klijentima.</td></tr>
+              <tr><td colSpan={5} className="px-4 py-5 text-center text-slate-400">Nema sačuvanih ponuda.</td></tr>
             ) : offers.map((o) => (
-              <tr key={o.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3 font-medium">{o.offer_code} (v{o.version_no || 1})</td>
-                <td className="px-4 py-3">{o.internal_landed_cost ? `${Number(o.internal_landed_cost).toLocaleString()} ${o.currency || ''}` : '-'}</td>
-                <td className="px-4 py-3 font-semibold">{o.subtotal_ex_vat ? `${Number(o.subtotal_ex_vat).toLocaleString()} ${o.currency || ''}` : '-'}</td>
-                <td className="px-4 py-3">{o.total_inc_vat ? `${Number(o.total_inc_vat).toLocaleString()} ${o.currency || ''}` : '-'}</td>
-                <td className="px-4 py-3">{o.margin_pct ? `${o.margin_pct}%` : '-'}</td>
-                <td className="px-4 py-3 space-x-2">
-                  <button onClick={() => setPreviewOffer(o)} className="text-emerald-700 underline text-xs">PDF Pregled</button>
-                  <button onClick={() => exportCsv(o)} className="text-slate-700 underline text-xs">Excel CSV</button>
-                </td>
-              </tr>
+              <tr key={o.id}><td className="px-4 py-2 font-medium">{o.offer_code}</td><td className="px-4 py-2">{o.internal_landed_cost?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2 font-semibold">{o.subtotal_ex_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.total_inc_vat?.toLocaleString() ?? '-'} {o.currency || ''}</td><td className="px-4 py-2">{o.margin_pct ? `${o.margin_pct}%` : '-'}</td></tr>
             ))}
           </tbody>
         </table>

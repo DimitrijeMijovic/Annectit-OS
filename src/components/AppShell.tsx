@@ -10,7 +10,6 @@ const navItems = [
   { href: '/boq', label: 'BOQ & Audit' },
   { href: '/rfqs', label: 'RFQ & Ponude Fabrika' },
   { href: '/offers', label: 'Ponude Klijentima' },
-  { href: '/offers/import', label: 'Excel → Ponuda' },
   { href: '/orders', label: 'Narudžbenice (PO)' },
   { href: '/qc', label: 'QC Inspekcije' },
   { href: '/factories', label: 'Fabrike (Kina / EU)' },
