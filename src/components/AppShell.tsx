@@ -10,6 +10,7 @@ const navItems = [
   { href: '/boq', label: 'BOQ & Audit' },
   { href: '/rfqs', label: 'RFQ & Ponude Fabrika' },
   { href: '/offers', label: 'Ponude Klijentima' },
+  { href: '/offers/import', label: 'Excel → Ponuda' },
   { href: '/orders', label: 'Narudžbenice (PO)' },
   { href: '/qc', label: 'QC Inspekcije' },
   { href: '/factories', label: 'Fabrike (Kina / EU)' },
@@ -26,7 +27,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
-      <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 border-r border-slate-800">
+      <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 border-r border-slate-800 print:hidden">
         <div className="p-5 border-b border-slate-800">
           <div className="text-lg font-bold tracking-wide">annectit® OS</div>
           <div className="text-xs text-slate-400 mt-0.5">Procurement v3.0 · Dubai</div>
@@ -36,7 +37,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             const active =
               item.href === '/'
                 ? pathname === '/'
-                : pathname.startsWith(item.href);
+                : pathname === item.href;
             return (
               <Link
                 key={item.href}
