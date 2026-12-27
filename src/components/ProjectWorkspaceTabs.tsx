@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useLang } from '@/lib/i18n';
 import { createClient } from '@/lib/supabase/client';
 
 const supabase = createClient();
@@ -23,6 +24,8 @@ const GATES = [
 ];
 
 export default function ProjectWorkspaceTabs({ projectId, project, onRefresh }: Props) {
+  const { lang: wtLang } = useLang();
+  const tx = (sr: string, en: string) => (wtLang === 'en' ? en : sr);
   const [tab, setTab] = useState<'offers' | 'rfqs' | 'orders' | 'qc' | 'qa'>('offers');
   const [offers, setOffers] = useState<any[]>([]);
   const [rfqs, setRfqs] = useState<any[]>([]);
@@ -355,10 +358,10 @@ export default function ProjectWorkspaceTabs({ projectId, project, onRefresh }: 
               </table>
             
             <div className="mt-4 pt-3 border-t text-xs text-slate-600 space-y-1">
-              <div className="font-semibold text-slate-800 uppercase">Komercijalni uslovi i kontrola kvaliteta</div>
-              <div>• Kvalitet: First Class (AAA) fabrička proizvodnja, usklađeno sa CE, EN, BS i UKCA standardima.</div>
-              <div>• Inspekcija: Nezavisna pre-shipment SGS inspekcija prije utovara sa foto-izvještajem kontejnera (CLS).</div>
-              <div>• Firewall zaštita: Sve stavke su standardizovane pod Annectit šiframa bez otkrivanja izvornih fabrika.</div>
+              <div className="font-semibold text-slate-800 uppercase">{tx('Komercijalni uslovi i kontrola kvaliteta', 'Commercial Terms & Quality Control')}</div>
+              <div>{tx('• Kvalitet: First Class (AAA) fabrička proizvodnja, usklađeno sa CE, EN, BS i UKCA standardima.', '• Quality: First Class (AAA) factory production, compliant with CE, EN, BS, and UKCA standards.')}</div>
+              <div>{tx('• Inspekcija: Nezavisna pre-shipment SGS inspekcija prije utovara sa foto-izvještajem kontejnera (CLS).', '• Inspection: Independent pre-shipment SGS inspection prior to loading with Container Loading Supervision (CLS) photo report.')}</div>
+              <div>{tx('• Firewall zaštita: Sve stavke su standardizovane pod Annectit šiframa bez otkrivanja izvornih fabrika.', '• Firewall Protection: All items are standardized under Annectit codes without disclosing origin factories.')}</div>
             </div>
           </div>
           </div>

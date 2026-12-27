@@ -1,11 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import { useLang } from '@/lib/i18n';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
 export default function LoginPage() {
   const router = useRouter();
+  const { lang: loginLang } = useLang();
+  const tx = (sr: string, en: string) => (loginLang === 'en' ? en : sr);
   const [email, setEmail] = useState('dimitrije@annectit.com');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +102,7 @@ export default function LoginPage() {
             </button>
             <div className="pt-2 text-center">
           <button type="button" onClick={handleForgotPassword} className="text-xs text-slate-600 underline hover:text-slate-900">
-            Zaboravljena lozinka? Pošalji link na email
+            {tx('Zaboravljena lozinka? Pošalji link na email', 'Forgot password? Send reset link to email')}
           </button>
         </div>
       </form>

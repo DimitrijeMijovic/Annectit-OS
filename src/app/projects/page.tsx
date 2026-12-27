@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { useLang } from '@/lib/i18n';
 
 const supabase = createClient();
 
@@ -39,6 +40,8 @@ function ragBadge(rag?: string | null) {
 }
 
 export default function ProjectsPage() {
+  const { lang } = useLang();
+  const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -165,8 +168,8 @@ export default function ProjectsPage() {
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Projekti (G0–G7)</h1>
-        <p className="text-sm text-slate-500">Upravljanje projektima, Stage-Gate fazama i RAG kontrolama</p>
+        <h1 className="text-2xl font-bold text-slate-900">{tx(tx('Projekti (G0–G7)', 'Projects (G0–G7)'), 'Projects (G0–G7)')}</h1>
+        <p className="text-sm text-slate-500">{tx(tx('Upravljanje projektima, Stage-Gate fazama i RAG kontrolama', 'Project management, Stage-Gate workflow, and RAG controls'), 'Project management, Stage-Gate workflow, and RAG controls')}</p>
       </div>
 
       {errorMsg && (
@@ -178,7 +181,7 @@ export default function ProjectsPage() {
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 shadow-sm">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-900">
-            {editingId ? `Izmjena projekta (${editingCode})` : 'Novi projekat'}
+            {editingId ? `Izmjena projekta (${editingCode})` : tx('Novi projekat', 'New Project')}
           </h2>
           {editingId && (
             <button
@@ -193,7 +196,7 @@ export default function ProjectsPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Šifra projekta (automatski)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Šifra projekta (automatski)', 'Project Code (auto)'), 'Project Code (auto)')}</label>
             <input
               type="text"
               readOnly
@@ -203,7 +206,7 @@ export default function ProjectsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Naziv projekta *</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Naziv projekta *', 'Project Name *'), 'Project Name *')}</label>
             <input
               type="text"
               required
@@ -215,7 +218,7 @@ export default function ProjectsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Destinacija (država)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Destinacija (država)', 'Destination (Country)'), 'Destination (Country)')}</label>
             <select
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
@@ -228,7 +231,7 @@ export default function ProjectsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Tip projekta</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Tip projekta', 'Project Type'), 'Project Type')}</label>
             <select
               value={projectType}
               onChange={(e) => setProjectType(e.target.value)}
@@ -254,7 +257,7 @@ export default function ProjectsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Valuta</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Valuta', 'Currency'), 'Currency')}</label>
             <select
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
@@ -267,7 +270,7 @@ export default function ProjectsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Ciljni rok isporuke</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Ciljni rok isporuke', 'Target Delivery Date'), 'Target Delivery Date')}</label>
             <input
               type="date"
               value={targetDeliveryDate}
@@ -277,7 +280,7 @@ export default function ProjectsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Projektni menadžer</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Projektni menadžer', 'Project Manager'), 'Project Manager')}</label>
             <input
               type="text"
               value={projectManager}
@@ -288,11 +291,11 @@ export default function ProjectsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Vrijednost projekta (automatski)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Vrijednost projekta (automatski)', 'Project Value (auto)'), 'Project Value (auto)')}</label>
             <input
               type="text"
               readOnly
-              value={editingBudget ? `${Number(editingBudget).toLocaleString()} ${currency}` : 'Iz čekiranih ponuda'}
+              value={editingBudget ? `${Number(editingBudget).toLocaleString()} ${currency}` : tx('Iz čekiranih ponuda', 'From selected offers')}
               title="Automatski obračun iz čekiranih ponuda u radnom prostoru projekta"
               className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-500 cursor-not-allowed"
             />
@@ -301,7 +304,7 @@ export default function ProjectsPage() {
 
         <div className="flex flex-col md:flex-row gap-4 items-end">
           <div className="flex-1 w-full">
-            <label className="block text-xs font-medium text-slate-600 mb-1">Napomene / ključni zahtjevi (opciono)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx(tx('Napomene / ključni zahtjevi (opciono)', 'Notes / Key Requirements (optional)'), 'Notes / Key Requirements (optional)')}</label>
             <input
               type="text"
               value={notes}
@@ -315,7 +318,7 @@ export default function ProjectsPage() {
             disabled={saving}
             className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap disabled:opacity-50"
           >
-            {saving ? 'Čuvanje...' : editingId ? 'Sačuvaj izmjene' : '+ Kreiraj projekat'}
+            {saving ? tx('Čuvanje...', 'Saving...') : editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('+ Kreiraj projekat', '+ Create Project')}
           </button>
         </div>
       </form>
@@ -324,23 +327,23 @@ export default function ProjectsPage() {
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
             <tr>
-              <th className="px-4 py-3">Šifra</th>
-              <th className="px-4 py-3">Naziv</th>
-              <th className="px-4 py-3">Destinacija</th>
-              <th className="px-4 py-3">Budžet (iz ponuda · info)</th>
+              <th className="px-4 py-3">{tx(tx('Šifra', 'Code'), 'Code')}</th>
+              <th className="px-4 py-3">{tx(tx('Naziv', 'Name'), 'Name')}</th>
+              <th className="px-4 py-3">{tx(tx('Destinacija', 'Destination'), 'Destination')}</th>
+              <th className="px-4 py-3">{tx(tx('Budžet (iz ponuda · info)', 'Budget (from offers · info)'), 'Budget (from offers · info)')}</th>
               <th className="px-4 py-3">Gate</th>
               <th className="px-4 py-3">RAG</th>
-              <th className="px-4 py-3 text-right">Akcije</th>
+              <th className="px-4 py-3 text-right">{tx(tx('Akcije', 'Actions'), 'Actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">Učitavanje projekata...</td>
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">{tx(tx('Učitavanje projekata...', 'Loading projects...'), 'Loading projects...')}</td>
               </tr>
             ) : projects.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">Nema unesenih projekata.</td>
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">{tx(tx('Nema unesenih projekata.', 'No projects yet.'), 'No projects yet.')}</td>
               </tr>
             ) : (
               projects.map((p) => (
