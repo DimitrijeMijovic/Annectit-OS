@@ -155,6 +155,13 @@ export default function ProjectsPage() {
             <select value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
               {COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
+          <input
+            type="text"
+            readOnly
+            value={estimatedValueInput ? `${Number(estimatedValueInput).toLocaleString()} EUR` : 'Automatski iz čekiranih ponuda'}
+            title="Vrijednost se automatski povlači iz čekiranih ponuda"
+            className="border rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-600 cursor-not-allowed"
+          />
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms (2020)</label>
