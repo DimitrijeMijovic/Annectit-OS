@@ -84,6 +84,32 @@ export default function ProjectWorkspaceTabs({ projectId, project, onRefresh }: 
     }
   }
 
+  
+  async function toggleOfferBudget(offer: any) {
+    const nextVal = !offer.include_in_budget;
+    const { error } = await supabase
+      .from("client_offers")
+      .update({ include_in_budget: nextVal })
+      .eq("id", offer.id);
+    if (error) {
+      setMsg(`Greška: ${error.message}`);
+      return;
+    }
+    const updatedOffers = offers.map((o) =>
+      o.id === offer.id ? { ...o, include_in_budget: nextVal } : o
+    );
+    setOffers(updatedOffers);
+    const total = updatedOffers
+      .filter((o) => o.include_in_budget)
+      .reduce((acc, o) => acc + Number(o.total_net || o.client_price_net || 0), 0);
+    await supabase.from("projects").update({ estimated_value: total }).eq("id", projectId);
+    onRefresh?.();
+  }
+
+  const checkedOffersTotal = offers
+    .filter((o) => o.include_in_budget)
+    .reduce((acc, o) => acc + Number(o.total_net || o.client_price_net || 0), 0);
+
   const qaBadge =
     qaForm.qa_status === 'APPROVED'
       ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
@@ -118,13 +144,18 @@ export default function ProjectWorkspaceTabs({ projectId, project, onRefresh }: 
 
       {/* TAB: PONUDE */}
       {tab === 'offers' && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border rounded-lg px-3 py-2 text-xs">
+            <span className="text-slate-600">Vrijednost projekta (zbir čekiranih ponuda bez PDV):</span>
+            <strong className="text-sm text-emerald-700 font-mono">{checkedOffersTotal.toLocaleString()} EUR</strong>
+          </div>
           {offers.length === 0 ? (
             <p className="text-sm text-slate-500 py-4">Nema kreiranih ponuda za ovaj projekat.</p>
           ) : (
             <table className="w-full text-sm text-left">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
+                  <th className="px-3 py-2 w-10">U zbir</th>
                   <th className="px-3 py-2">Šifra ponude</th>
                   <th className="px-3 py-2">Valuta</th>
                   <th className="px-3 py-2">Bez PDV</th>
@@ -136,6 +167,14 @@ export default function ProjectWorkspaceTabs({ projectId, project, onRefresh }: 
               <tbody className="divide-y">
                 {offers.map((o) => (
                   <tr key={o.id} onClick={() => setSelectedOffer(o)} className="hover:bg-slate-50 cursor-pointer">
+                    <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={!!o.include_in_budget}
+                        onChange={() => toggleOfferBudget(o)}
+                        className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                      />
+                    </td>
                     <td className="px-3 py-2 font-mono font-medium text-slate-900">{o.offer_code}</td>
                     <td className="px-3 py-2">{o.currency || 'EUR'}</td>
                     <td className="px-3 py-2">{Number(o.total_net || o.client_price_net || 0).toLocaleString()}</td>
