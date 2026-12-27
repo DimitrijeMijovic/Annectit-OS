@@ -46,6 +46,7 @@ export default function ProjectsPage() {
   const { lang } = useLang();
   const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
 
+  const [estimatedValueInput, setEstimatedValueInput] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
   const [offers, setOffers] = useState<OfferSumRow[]>([]);
   const [form, setForm] = useState(emptyForm);
@@ -93,7 +94,8 @@ export default function ProjectsPage() {
     } else {
       const { data, error } = await supabase
         .from('projects')
-        .insert({ ...payload, project_code: 'AUTO', current_gate: 'G0', overall_rag: 'AMBER' })
+        .insert({
+        estimated_value: estimatedValueInput ? Number(estimatedValueInput) : null, ...payload, project_code: 'AUTO', current_gate: 'G0', overall_rag: 'AMBER' })
         .select('project_code')
         .single();
       if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
@@ -173,6 +175,7 @@ export default function ProjectsPage() {
               {tx('Otkaži', 'Cancel')}
             </button>
           )}
+          <input type="number" step="0.01" value={estimatedValueInput} onChange={(e) => setEstimatedValueInput(e.target.value)} placeholder="Vrijednost projekta (EUR, opciono)" className="border rounded-lg px-3 py-2 text-sm" />
           <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">
             {editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('+ Kreiraj projekat', '+ Create Project')}
           </button>

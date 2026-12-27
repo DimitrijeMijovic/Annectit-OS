@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ReactNode } from 'react';
+import React, { useEffect, useState, type ReactNode } from 'react';
+import { createClient } from '@/lib/supabase/client';
 import { LanguageProvider, LanguageSwitcher, useLang, DictKey } from '@/lib/i18n';
 
 const navItems: { href: string; key: DictKey }[] = [
@@ -26,6 +27,17 @@ function AppShellInner({ children }: { children: ReactNode }) {
   if (pathname === '/login') {
     return <>{children}</>;
   }
+
+  
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  useEffect(() => {
+    const sb = createClient();
+    sb.auth.getUser().then(async ({ data }) => {
+      if (!data?.user) return;
+      const { data: r } = await sb.from('user_roles').select('role, active').eq('user_id', data.user.id).single();
+      if (r?.role === 'admin' && r?.active) setIsAdminUser(true);
+    });
+  }, []);
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -54,7 +66,12 @@ function AppShellInner({ children }: { children: ReactNode }) {
               </Link>
             );
           })}
-        </nav>
+          {isAdminUser && (
+          <a href="/settings" className="block px-3 py-2 rounded-lg text-sm font-medium text-amber-400 hover:bg-slate-800">
+            Podešavanja (Admin)
+          </a>
+        )}
+      </nav>
         <div className="p-4 border-t border-slate-800 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-400">{t('langLabel')}</span>
