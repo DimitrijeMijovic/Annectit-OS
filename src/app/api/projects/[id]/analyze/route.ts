@@ -1,3 +1,4 @@
+import { attachQaCrossCheck } from '@/lib/securityGuards';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import * as XLSX from 'xlsx';
@@ -152,7 +153,7 @@ Return ONLY valid JSON matching this exact schema:
         .eq('id', projectId);
     }
 
-    return NextResponse.json({ report: savedReport, rfiCount: rfis.length, hasRedRfi });
+    return NextResponse.json(await attachQaCrossCheck({ report: savedReport, rfiCount: rfis.length, hasRedRfi }));
   } catch (err) {
     return NextResponse.json({ error: `Greška AI Audita: ${String(err)}` }, { status: 500 });
   }

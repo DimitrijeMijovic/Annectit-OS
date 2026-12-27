@@ -331,6 +331,7 @@ export default function ProjectWorkspaceTabs({ projectId, project, onRefresh }: 
                     <th className="p-2 border">Kol.</th>
                     <th className="p-2 border">Jed.</th>
                     <th className="p-2 border text-right">Cijena</th>
+                    <th className="px-2 py-2 text-right">Ukupno (EUR)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -352,7 +353,14 @@ export default function ProjectWorkspaceTabs({ projectId, project, onRefresh }: 
                   )}
                 </tbody>
               </table>
+            
+            <div className="mt-4 pt-3 border-t text-xs text-slate-600 space-y-1">
+              <div className="font-semibold text-slate-800 uppercase">Komercijalni uslovi i kontrola kvaliteta</div>
+              <div>• Kvalitet: First Class (AAA) fabrička proizvodnja, usklađeno sa CE, EN, BS i UKCA standardima.</div>
+              <div>• Inspekcija: Nezavisna pre-shipment SGS inspekcija prije utovara sa foto-izvještajem kontejnera (CLS).</div>
+              <div>• Firewall zaštita: Sve stavke su standardizovane pod Annectit šiframa bez otkrivanja izvornih fabrika.</div>
             </div>
+          </div>
           </div>
         </div>
       )}

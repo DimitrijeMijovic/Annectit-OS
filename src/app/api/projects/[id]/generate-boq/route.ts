@@ -1,7 +1,11 @@
+import { checkProjectQaApproved } from '@/lib/securityGuards';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const qaBlock = await checkProjectQaApproved(_req.url);
+  if (qaBlock) return qaBlock;
+
   try {
     const { id: projectId } = await params;
     const supabase = createClient(

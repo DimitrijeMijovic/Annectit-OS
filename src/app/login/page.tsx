@@ -27,6 +27,16 @@ export default function LoginPage() {
     router.refresh();
   }
 
+  
+  async function handleForgotPassword() {
+    const targetEmail = (typeof email === 'string' && email.trim()) ? email.trim() : (prompt('Unesite email adresu za reset lozinke:') || '').trim();
+    if (!targetEmail) return;
+    const { error } = await createClient().auth.resetPasswordForEmail(targetEmail, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    alert(error ? `Greška: ${error.message}` : 'Link za promjenu lozinke je poslat na vaš email.');
+  }
+
   return (
     <main className="min-h-screen flex items-center justify-center p-4 bg-[#F8FAFC]">
       <div className="w-full max-w-md bg-white border border-[#111827] rounded-2xl overflow-hidden shadow-sm">
@@ -87,7 +97,12 @@ export default function LoginPage() {
             >
               {loading ? 'Provjera pristupa...' : 'Prijava / Sign In'}
             </button>
-          </form>
+            <div className="pt-2 text-center">
+          <button type="button" onClick={handleForgotPassword} className="text-xs text-slate-600 underline hover:text-slate-900">
+            Zaboravljena lozinka? Pošalji link na email
+          </button>
+        </div>
+      </form>
 
           <div className="pt-4 border-t border-slate-200 flex gap-2">
             <button
