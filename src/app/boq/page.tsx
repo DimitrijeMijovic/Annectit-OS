@@ -2,6 +2,13 @@
 
 import { useEffect, useState, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { useLang } from '@/lib/i18n';
+
+interface ProjectOpt {
+  id: string;
+  project_code: string;
+  project_name: string;
+}
 
 interface BoqItem {
   id: string;
@@ -10,146 +17,210 @@ interface BoqItem {
   client_ref_code: string | null;
   product_group: string | null;
   sourcing_zone: string | null;
-  description: string | null;
+  rag_status: string | null;
   unit: string | null;
   boq_qty: number | null;
+  waste_pct: number | null;
   order_qty: number | null;
   required_certs: string | null;
-  audit_rag: string | null;
-  audit_blockers: string | null;
+  hs_code: string | null;
   client_confirmed: boolean | null;
+  description: string | null;
+  tech_spec: string | null;
+  audit_blockers: string | null;
+  boq_errors: string | null;
+  pm_ve_notes: string | null;
 }
 
-interface ProjectOpt {
-  id: string;
-  project_code: string;
-  project_name: string;
-}
+const emptyForm = {
+  project_id: '',
+  annectit_item_code: '',
+  client_ref_code: '',
+  product_group: '',
+  sourcing_zone: 'CHINA',
+  rag_status: 'AMBER',
+  unit: 'm2',
+  boq_qty: '',
+  waste_pct: '5',
+  required_certs: 'CE, EN',
+  hs_code: '',
+  client_confirmed: false,
+  description: '',
+  tech_spec: '',
+  audit_blockers: '',
+  boq_errors: '',
+  pm_ve_notes: '',
+};
 
 export default function BoqPage() {
   const supabase = createClient();
-  const [items, setItems] = useState<BoqItem[]>([]);
+  const { lang } = useLang();
+  const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
+
   const [projects, setProjects] = useState<ProjectOpt[]>([]);
-  const [showForm, setShowForm] = useState(false);
+  const [items, setItems] = useState<BoqItem[]>([]);
+  const [showForm, setShowForm] = useState(true);
+  const [form, setForm] = useState(emptyForm);
   const [status, setStatus] = useState('');
 
-  const [form, setForm] = useState({
-    project_id: '',
-    annectit_item_code: '',
-    client_ref_code: '',
-    product_group: '',
-    sourcing_zone: 'CHINA',
-    description: '',
-    technical_spec: '',
-    unit: 'm2',
-    boq_qty: '',
-    waste_pct: '5',
-    order_qty: '',
-    required_certs: 'CE, EN',
-    hs_code: '',
-    audit_rag: 'AMBER',
-    audit_blockers: '',
-    audit_errors: '',
-    pm_ve_suggestions: '',
-    client_confirmed: false,
-  });
-
   async function loadData() {
-    const [{ data: bData }, { data: pData }] = await Promise.all([
-      supabase.from('boq_items').select('*').order('created_at', { ascending: false }),
+    const [{ data: pData }, { data: bData }] = await Promise.all([
       supabase.from('projects').select('id, project_code, project_name').order('created_at', { ascending: false }),
+      supabase.from('boq_items').select('*').order('created_at', { ascending: false }),
     ]);
-    setItems(bData || []);
     setProjects(pData || []);
+    setItems(bData || []);
   }
 
   useEffect(() => { loadData(); }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setStatus('Čuvanje...');
-    const boqQty = form.boq_qty ? Number(form.boq_qty) : null;
-    const waste = form.waste_pct ? Number(form.waste_pct) : 0;
-    const calcOrder = form.order_qty
-      ? Number(form.order_qty)
-      : boqQty !== null
-      ? Number((boqQty * (1 + waste / 100)).toFixed(2))
-      : null;
+    const qty = Number(form.boq_qty || 0);
+    const waste = Number(form.waste_pct || 0);
+    const orderQty = Number((qty * (1 + waste / 100)).toFixed(2));
 
     const { error } = await supabase.from('boq_items').insert({
       project_id: form.project_id || null,
       annectit_item_code: form.annectit_item_code.trim(),
-      client_ref_code: form.client_ref_code || null,
-      product_group: form.product_group || null,
+      client_ref_code: form.client_ref_code.trim() || null,
+      product_group: form.product_group.trim() || null,
       sourcing_zone: form.sourcing_zone,
-      description: form.description || null,
-      technical_spec: form.technical_spec || null,
-      unit: form.unit || null,
-      boq_qty: boqQty,
+      rag_status: form.rag_status,
+      unit: form.unit.trim() || 'pcs',
+      boq_qty: qty,
       waste_pct: waste,
-      order_qty: calcOrder,
-      required_certs: form.required_certs || null,
-      hs_code: form.hs_code || null,
-      audit_rag: form.audit_rag,
-      audit_blockers: form.audit_blockers || null,
-      audit_errors: form.audit_errors || null,
-      pm_ve_suggestions: form.pm_ve_suggestions || null,
+      order_qty: orderQty,
+      required_certs: form.required_certs.trim() || null,
+      hs_code: form.hs_code.trim() || null,
       client_confirmed: form.client_confirmed,
+      description: form.description.trim() || null,
+      tech_spec: form.tech_spec.trim() || null,
+      audit_blockers: form.audit_blockers.trim() || null,
+      boq_errors: form.boq_errors.trim() || null,
+      pm_ve_notes: form.pm_ve_notes.trim() || null,
     });
-    if (error) { setStatus(`Greška: ${error.message}`); return; }
-    setStatus('BOQ stavka sačuvana.');
-    setShowForm(false);
+
+    if (error) {
+      setStatus(`${tx('Greška', 'Error')}: ${error.message}`);
+      return;
+    }
+    setStatus(tx('BOQ stavka uspješno sačuvana.', 'BOQ item saved successfully.'));
+    setForm(emptyForm);
     loadData();
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold">BOQ & Tehnički Audit</h1>
-          <p className="text-sm text-slate-500">Predmjer, RAG statusi, blokeri i VE predlozi</p>
+          <h1 className="text-2xl font-bold">{tx('BOQ & Tehnički Audit', 'BOQ & Technical Audit')}</h1>
+          <p className="text-sm text-slate-500">{tx('Predmjer, RAG statusi, blokeri i VE predlozi', 'Bill of Quantities, RAG statuses, blockers, and VE proposals')}</p>
         </div>
-        <button onClick={() => setShowForm(!showForm)} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium">
-          {showForm ? 'Zatvori formu' : '+ Nova BOQ stavka'}
+        <button type="button" onClick={() => setShowForm((s) => !s)} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium">
+          {showForm ? tx('Zatvori formu', 'Close Form') : tx('+ Nova BOQ stavka', '+ New BOQ Item')}
         </button>
       </div>
 
       {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm">{status}</div>}
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-4">
-          <select required value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="">-- Izaberi projekat --</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}
-          </select>
-          <input required placeholder="Annectit šifra (npr. ANN-BOQ-001)" value={form.annectit_item_code} onChange={(e) => setForm({ ...form, annectit_item_code: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Klijent ref. šifra" value={form.client_ref_code} onChange={(e) => setForm({ ...form, client_ref_code: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Grupa proizvoda" value={form.product_group} onChange={(e) => setForm({ ...form, product_group: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <select value={form.sourcing_zone} onChange={(e) => setForm({ ...form, sourcing_zone: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="CHINA">CHINA</option>
-            <option value="EUROPE">EUROPE</option>
-          </select>
-          <select value={form.audit_rag} onChange={(e) => setForm({ ...form, audit_rag: e.target.value })} className="border rounded-lg px-3 py-2 text-sm">
-            <option value="GREEN">GREEN</option>
-            <option value="AMBER">AMBER</option>
-            <option value="RED">RED</option>
-          </select>
-          <input placeholder="Jedinica (m2, kom, set)" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.01" placeholder="BOQ količina" value={form.boq_qty} onChange={(e) => setForm({ ...form, boq_qty: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input type="number" step="0.1" placeholder="Otpad %" value={form.waste_pct} onChange={(e) => setForm({ ...form, waste_pct: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Sertifikati (CE, EN, BS, WRAS)" value={form.required_certs} onChange={(e) => setForm({ ...form, required_certs: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="HS Code" value={form.hs_code} onChange={(e) => setForm({ ...form, hs_code: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <label className="flex items-center gap-2 text-sm px-2">
-            <input type="checkbox" checked={form.client_confirmed} onChange={(e) => setForm({ ...form, client_confirmed: e.target.checked })} />
-            Klijent potvrdio
-          </label>
-          <input placeholder="Opis stavke" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="md:col-span-3 border rounded-lg px-3 py-2 text-sm" />
-          <textarea placeholder="Tehnička specifikacija" value={form.technical_spec} onChange={(e) => setForm({ ...form, technical_spec: e.target.value })} className="md:col-span-3 border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Audit blokeri" value={form.audit_blockers} onChange={(e) => setForm({ ...form, audit_blockers: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="Greške u predmjeru" value={form.audit_errors} onChange={(e) => setForm({ ...form, audit_errors: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <input placeholder="PM / VE predlozi" value={form.pm_ve_suggestions} onChange={(e) => setForm({ ...form, pm_ve_suggestions: e.target.value })} className="border rounded-lg px-3 py-2 text-sm" />
-          <div className="md:col-span-3 flex justify-end">
-            <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">Sačuvaj stavku</button>
+        <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Projekat', 'Project')}</label>
+              <select value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+                <option value="">{tx('-- Izaberi projekat --', '-- Select Project --')}</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Annectit šifra stavke', 'Annectit Item Code')}</label>
+              <input required value={form.annectit_item_code} onChange={(e) => setForm({ ...form, annectit_item_code: e.target.value })} placeholder="ANN-BOQ-001" className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Klijent referentna šifra', 'Client Ref. Code')}</label>
+              <input value={form.client_ref_code} onChange={(e) => setForm({ ...form, client_ref_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Grupa proizvoda', 'Product Group')}</label>
+              <input value={form.product_group} onChange={(e) => setForm({ ...form, product_group: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Zona nabavke', 'Sourcing Zone')}</label>
+              <select value={form.sourcing_zone} onChange={(e) => setForm({ ...form, sourcing_zone: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+                <option value="CHINA">CHINA</option>
+                <option value="EUROPE">EUROPE</option>
+                <option value="LOCAL">LOCAL</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('RAG status', 'RAG Status')}</label>
+              <select value={form.rag_status} onChange={(e) => setForm({ ...form, rag_status: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
+                <option value="GREEN">GREEN</option>
+                <option value="AMBER">AMBER</option>
+                <option value="RED">RED</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Jedinica mjere', 'Unit of Measure')}</label>
+              <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('BOQ količina (iz predmjera)', 'BOQ Quantity')}</label>
+              <input type="number" step="0.01" value={form.boq_qty} onChange={(e) => setForm({ ...form, boq_qty: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Otpad / Rezerva (%)', 'Waste / Buffer (%)')}</label>
+              <input type="number" step="0.1" value={form.waste_pct} onChange={(e) => setForm({ ...form, waste_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Obavezni sertifikati', 'Required Certificates')}</label>
+              <input value={form.required_certs} onChange={(e) => setForm({ ...form, required_certs: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Carinska tarifa (HS Code)', 'Customs HS Code')}</label>
+              <input value={form.hs_code} onChange={(e) => setForm({ ...form, hs_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div className="flex flex-col justify-end">
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Potvrda klijenta', 'Client Approval')}</label>
+              <label className="inline-flex items-center gap-2 border rounded-lg px-3 py-2 text-sm cursor-pointer">
+                <input type="checkbox" checked={form.client_confirmed} onChange={(e) => setForm({ ...form, client_confirmed: e.target.checked })} />
+                <span>{tx('Klijent potvrdio', 'Client Confirmed')}</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Opis stavke', 'Item Description')}</label>
+            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Tehnička specifikacija', 'Technical Specification')}</label>
+            <textarea rows={3} value={form.tech_spec} onChange={(e) => setForm({ ...form, tech_spec: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Audit blokeri', 'Audit Blockers')}</label>
+              <input value={form.audit_blockers} onChange={(e) => setForm({ ...form, audit_blockers: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Greške u predmjeru', 'BOQ Discrepancies / Errors')}</label>
+              <input value={form.boq_errors} onChange={(e) => setForm({ ...form, boq_errors: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{tx('PM / VE predlozi', 'PM / Value Engineering Notes')}</label>
+              <input value={form.pm_ve_notes} onChange={(e) => setForm({ ...form, pm_ve_notes: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">{tx('Sačuvaj stavku', 'Save Item')}</button>
           </div>
         </form>
       )}
@@ -158,30 +229,29 @@ export default function BoqPage() {
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
             <tr>
-              <th className="px-4 py-3">Kod</th>
-              <th className="px-4 py-3">Grupa / Opis</th>
-              <th className="px-4 py-3">Zona</th>
-              <th className="px-4 py-3">Količina (Order)</th>
+              <th className="px-4 py-3">{tx('Kod', 'Code')}</th>
+              <th className="px-4 py-3">{tx('Grupa / Opis', 'Group / Description')}</th>
+              <th className="px-4 py-3">{tx('Zona', 'Zone')}</th>
+              <th className="px-4 py-3">{tx('Količina (Order)', 'Order Qty')}</th>
               <th className="px-4 py-3">RAG</th>
-              <th className="px-4 py-3">Blokeri</th>
+              <th className="px-4 py-3">{tx('Blokeri', 'Blockers')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {items.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Nema BOQ stavki.</td></tr>
-            ) : items.map((i) => (
-              <tr key={i.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3 font-medium">{i.annectit_item_code}</td>
-                <td className="px-4 py-3">{i.product_group || '-'} · {i.description || ''}</td>
-                <td className="px-4 py-3">{i.sourcing_zone || '-'}</td>
-                <td className="px-4 py-3">{i.order_qty ?? i.boq_qty ?? '-'} {i.unit || ''}</td>
+              <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">{tx('Nema BOQ stavki.', 'No BOQ items.')}</td></tr>
+            ) : items.map((it) => (
+              <tr key={it.id} className="hover:bg-slate-50">
+                <td className="px-4 py-3 font-mono font-semibold">{it.annectit_item_code}</td>
+                <td className="px-4 py-3"><div className="font-medium">{it.product_group || '-'}</div><div className="text-xs text-slate-500">{it.description || '-'}</div></td>
+                <td className="px-4 py-3">{it.sourcing_zone || '-'}</td>
+                <td className="px-4 py-3">{it.order_qty ?? it.boq_qty ?? '-'} {it.unit || ''}</td>
                 <td className="px-4 py-3">
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                    i.audit_rag === 'RED' ? 'bg-red-100 text-red-700' :
-                    i.audit_rag === 'AMBER' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'
-                  }`}>{i.audit_rag || '-'}</span>
+                  <span className={`px-2 py-0.5 rounded text-xs font-bold ${it.rag_status === 'RED' ? 'bg-red-100 text-red-700' : it.rag_status === 'GREEN' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {it.rag_status || 'AMBER'}
+                  </span>
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-600">{i.audit_blockers || '-'}</td>
+                <td className="px-4 py-3 text-xs text-red-600">{it.audit_blockers || '-'}</td>
               </tr>
             ))}
           </tbody>
