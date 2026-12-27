@@ -39,6 +39,13 @@ function AppShellInner({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  
+  async function handleLogout() {
+    const sb = createClient();
+    await sb.auth.signOut();
+    window.location.href = '/login';
+  }
+
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 border-r border-slate-800 print:hidden">
@@ -71,6 +78,14 @@ function AppShellInner({ children }: { children: ReactNode }) {
             Podešavanja (Admin)
           </a>
         )}
+      
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-red-400 hover:bg-slate-800 mt-2"
+        >
+          Odjava (Log Out)
+        </button>
       </nav>
         <div className="p-4 border-t border-slate-800 space-y-3">
           <div className="flex items-center justify-between">
