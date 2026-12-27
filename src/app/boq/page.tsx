@@ -3,6 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useLang } from '@/lib/i18n';
+import { UNITS } from '@/lib/options';
 
 interface ProjectOpt {
   id: string;
@@ -166,7 +167,7 @@ export default function BoqPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Jedinica mjere', 'Unit of Measure')}</label>
-              <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
+              <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">{UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">{tx('BOQ količina (iz predmjera)', 'BOQ Quantity')}</label>

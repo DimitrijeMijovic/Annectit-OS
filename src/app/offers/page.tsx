@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, ChangeEvent, FormEvent } from 'react';
 import * as XLSX from 'xlsx';
 import { createClient } from '@/lib/supabase/client';
 import { useLang } from '@/lib/i18n';
+import { CURRENCIES_TOP10, INCOTERMS_2020 } from '@/lib/options';
 
 interface OfferItem {
   id: string;
@@ -71,6 +72,7 @@ export default function UnifiedOffersPage() {
     opex_pct: '5',
     margin_pct: '20',
     vat_rate_pct: '20',
+    include_in_budget: true,
   });
 
   async function loadBase() {
@@ -252,6 +254,7 @@ export default function UnifiedOffersPage() {
       valid_until: form.valid_until || null,
       delivery_buffer_days: 14,
       factory_scrub_verified: true,
+      include_in_budget: form.include_in_budget,
       status: 'DRAFT',
     });
     if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
@@ -323,7 +326,7 @@ export default function UnifiedOffersPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra ponude', 'Offer Code')}</label><input required value={form.offer_code} onChange={(e) => setForm({ ...form, offer_code: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Projekat', 'Project')}</label><select value={form.project_id} onChange={(e) => { const p = projects.find((x) => x.id === e.target.value); setForm({ ...form, project_id: e.target.value, currency: p?.currency || form.currency, incoterms: p?.incoterms || form.incoterms }); }} className="w-full border rounded-lg px-3 py-2 text-sm"><option value="">{tx('-- Opciono --', '-- Optional --')}</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} · {p.project_name}</option>)}</select></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta ponude', 'Offer Currency')}</label><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta ponude', 'Offer Currency')}</label><select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">{CURRENCIES_TOP10.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Važi do', 'Valid Until')}</label><input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('FX kurs (USD → EUR)', 'FX Rate (USD → EUR)')}</label><input type="number" step="0.0001" value={form.fx_rate} onChange={(e) => setForm({ ...form, fx_rate: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('FX Buffer (%)', 'FX Buffer (%)')}</label><input type="number" step="0.1" value={form.fx_buffer_pct} onChange={(e) => setForm({ ...form, fx_buffer_pct: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
@@ -366,7 +369,11 @@ export default function UnifiedOffersPage() {
           <div><div className="text-xs text-slate-500">{tx('Annectit sa PDV', 'Annectit INC VAT')}</div><div className="font-bold">{calc.total.toLocaleString()} {form.currency}</div></div>
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={form.include_in_budget} onChange={(e) => setForm({ ...form, include_in_budget: e.target.checked })} />
+            <span>{tx("Uključi ovu ponudu u budžet projekta", "Include this offer in project budget")}</span>
+          </label>
           <button type="submit" disabled={items.length === 0} className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium disabled:opacity-40">{tx('Sačuvaj Annectit ponudu', 'Save Annectit Offer')}</button>
         </div>
       </form>

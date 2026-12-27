@@ -3,6 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useLang } from '@/lib/i18n';
+import { COUNTRIES } from '@/lib/options';
 
 export default function ClientsPage() {
   const supabase = createClient();
@@ -55,7 +56,7 @@ export default function ClientsPage() {
       <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Naziv kompanije / klijenta', 'Company / Client Name')}</label><input required value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
-          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Država', 'Country')}</label><input value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Država', 'Country')}</label><select value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm"><option value="">--</option>{COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Kontakt osoba', 'Contact Person')}</label><input value={form.contact_person} onChange={(e) => setForm({ ...form, contact_person: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">{tx('Telefon', 'Phone')}</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>

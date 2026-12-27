@@ -20,6 +20,7 @@ interface Project {
 interface OfferSumRow {
   project_id: string | null;
   subtotal_ex_vat: number | null;
+  include_in_budget?: boolean | null;
 }
 
 const emptyForm = {
@@ -55,7 +56,7 @@ export default function ProjectsPage() {
   async function loadProjects() {
     const [{ data: pData }, { data: oData }] = await Promise.all([
       supabase.from('projects').select('*').order('created_at', { ascending: false }),
-      supabase.from('client_offers').select('project_id, subtotal_ex_vat'),
+      supabase.from('client_offers').select('project_id, subtotal_ex_vat, include_in_budget'),
     ]);
     setProjects(pData || []);
     setOffers(oData || []);
@@ -66,7 +67,7 @@ export default function ProjectsPage() {
   const offerTotalsByProject = useMemo(() => {
     const map: Record<string, { sum: number; count: number }> = {};
     for (const o of offers) {
-      if (!o.project_id) continue;
+      if (!o.project_id || o.include_in_budget === false) continue;
       if (!map[o.project_id]) map[o.project_id] = { sum: 0, count: 0 };
       map[o.project_id].sum += Number(o.subtotal_ex_vat || 0);
       map[o.project_id].count += 1;

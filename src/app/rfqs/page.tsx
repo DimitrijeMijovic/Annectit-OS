@@ -3,6 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useLang } from '@/lib/i18n';
+import { CURRENCIES_TOP10, INCOTERMS_2020 } from '@/lib/options';
 
 export default function RfqsPage() {
   const supabase = createClient();
@@ -104,13 +105,13 @@ export default function RfqsPage() {
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label>
             <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="USD">USD</option><option value="EUR">EUR</option><option value="RMB">RMB</option>
+              {CURRENCIES_TOP10.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms</label>
             <select value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="EXW">EXW</option><option value="FOB">FOB</option><option value="CIF">CIF</option><option value="DDP">DDP</option>
+              {INCOTERMS_2020.map((i) => <option key={i} value={i}>{i}</option>)}
             </select>
           </div>
 

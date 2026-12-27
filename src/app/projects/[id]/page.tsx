@@ -14,11 +14,12 @@ export default function ProjectDetailPage() {
   const { lang } = useLang();
   const tx = (sr: string, en: string) => (lang === 'en' ? en : sr);
 
-  const [tab, setTab] = useState<'DOCS' | 'REPORT' | 'RFI' | 'GATES'>('DOCS');
+  const [tab, setTab] = useState<'DOCS' | 'REPORT' | 'RFI' | 'OFFERS' | 'GATES'>('DOCS');
   const [project, setProject] = useState<any>(null);
   const [docs, setDocs] = useState<any[]>([]);
   const [report, setReport] = useState<any>(null);
   const [rfis, setRfis] = useState<any[]>([]);
+  const [projectOffers, setProjectOffers] = useState<any[]>([]);
   const [docType, setDocType] = useState('BOQ');
   const [uploading, setUploading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -32,11 +33,12 @@ export default function ProjectDetailPage() {
 
   async function loadAll() {
     if (!id) return;
-    const [p, d, rep, rfi] = await Promise.all([
+    const [p, d, rep, rfi, off] = await Promise.all([
       supabase.from('projects').select('*').eq('id', id).single(),
       supabase.from('project_documents').select('*').eq('project_id', id).order('created_at', { ascending: false }),
       supabase.from('project_audit_reports').select('*').eq('project_id', id).order('created_at', { ascending: false }).limit(1),
       supabase.from('project_rfis').select('*').eq('project_id', id).order('created_at', { ascending: true }),
+      supabase.from('client_offers').select('*').eq('project_id', id).order('created_at', { ascending: false }),
     ]);
     if (p.data) {
       setProject(p.data);
@@ -49,6 +51,7 @@ export default function ProjectDetailPage() {
     setDocs(d.data || []);
     setReport(rep.data?.[0] || null);
     setRfis(rfi.data || []);
+    setProjectOffers(off.data || []);
   }
 
   useEffect(() => { loadAll(); }, [id]);
@@ -104,6 +107,13 @@ export default function ProjectDetailPage() {
     }
   }
 
+  async function toggleOfferInBudget(o: any) {
+    const next = o.include_in_budget === false ? true : false;
+    await supabase.from("client_offers").update({ include_in_budget: next }).eq("id", o.id);
+    loadAll();
+  }
+  const infoBudget = projectOffers.filter((o) => o.include_in_budget !== false).reduce((sum, o) => sum + Number(o.subtotal_ex_vat || 0), 0);
+
   async function toggleRfiResolved(rfi: any) {
     const next = rfi.status === 'RESOLVED' ? 'OPEN' : 'RESOLVED';
     await supabase.from('project_rfis').update({ status: next }).eq('id', rfi.id);
@@ -145,7 +155,7 @@ export default function ProjectDetailPage() {
         <div>
           <Link href="/projects" className="text-xs text-emerald-700 hover:underline">{tx('← Nazad na projekte', '← Back to Projects')}</Link>
           <h1 className="text-2xl font-bold mt-1">{project.project_code} · {project.project_name}</h1>
-          <p className="text-sm text-slate-500">{project.destination_country || '-'} · {project.incoterms || 'DDP'} · {project.currency || 'EUR'}</p>
+          <p className="text-sm text-slate-500">{project.destination_country || "-"} · {project.incoterms || "DDP"} · {project.currency || "EUR"} · <span className="font-semibold text-emerald-700">{tx("Budžet (info iz ponuda)", "Budget (info from offers)")}: {infoBudget.toLocaleString()} {project.currency || "EUR"}</span></p>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={runAiAudit} disabled={analyzing || docs.length === 0} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium disabled:opacity-40">
@@ -160,9 +170,9 @@ export default function ProjectDetailPage() {
       {status && <div className="p-3 rounded-lg bg-slate-100 border text-sm print:hidden">{status}</div>}
 
       <div className="flex gap-2 border-b pb-3 print:hidden">
-        {(['DOCS', 'REPORT', 'RFI', 'GATES'] as const).map((t) => (
+        {(['DOCS', 'REPORT', 'RFI', 'OFFERS', 'GATES'] as const).map((t) => (
           <button key={t} type="button" onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium ${tab === t ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}>
-            {t === 'DOCS' ? `${tx('Dokumentacija', 'Documents')} (${docs.length})` : t === 'REPORT' ? tx('Due Diligence Report', 'Due Diligence Report') : t === 'RFI' ? `${tx('RFI & Nedostaci', 'RFI & Gaps')} (${rfis.length})` : tx('Stage-Gate (G0–G7)', 'Stage-Gate (G0–G7)')}
+            {t === 'DOCS' ? `${tx('Dokumentacija', 'Documents')} (${docs.length})` : t === 'REPORT' ? tx('Due Diligence Report', 'Due Diligence Report') : t === 'RFI' ? `${tx('RFI & Nedostaci', 'RFI & Gaps')} (${rfis.length})` : t === 'OFFERS' ? `${tx('Ponude & Budžet', 'Offers & Budget')} (${projectOffers.length})` : tx('Stage-Gate (G0–G7)', 'Stage-Gate (G0–G7)')}
           </button>
         ))}
       </div>
@@ -281,6 +291,36 @@ export default function ProjectDetailPage() {
                   <td className="px-3 py-2">
                     <button type="button" onClick={() => toggleRfiResolved(r)} className={`px-2.5 py-1 rounded text-xs font-medium ${r.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-900 text-white'}`}>
                       {r.status === 'RESOLVED' ? tx('Riješeno', 'Resolved') : tx('Označi riješeno', 'Mark Resolved')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === "OFFERS" && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto print:hidden">
+          <div className="p-4 border-b flex justify-between items-center text-sm">
+            <span className="font-semibold">{tx("Povezane ponude projekta", "Linked Project Offers")}</span>
+            <span className="font-bold text-emerald-700">{tx("Ukupno u budžetu (EX VAT)", "Total in Budget (EX VAT)")}: {infoBudget.toLocaleString()} {project.currency || "EUR"}</span>
+          </div>
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+              <tr><th className="px-4 py-2">{tx("Šifra ponude", "Offer Code")}</th><th className="px-4 py-2">{tx("Bez PDV", "EX VAT")}</th><th className="px-4 py-2">{tx("Sa PDV", "INC VAT")}</th><th className="px-4 py-2">{tx("U budžetu", "In Budget")}</th></tr>
+            </thead>
+            <tbody className="divide-y">
+              {projectOffers.length === 0 ? (
+                <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-400">{tx("Nema povezanih ponuda.", "No linked offers.")}</td></tr>
+              ) : projectOffers.map((o) => (
+                <tr key={o.id}>
+                  <td className="px-4 py-2 font-mono font-semibold">{o.offer_code}</td>
+                  <td className="px-4 py-2 font-semibold">{o.subtotal_ex_vat?.toLocaleString() ?? "-"} {o.currency || ""}</td>
+                  <td className="px-4 py-2">{o.total_inc_vat?.toLocaleString() ?? "-"} {o.currency || ""}</td>
+                  <td className="px-4 py-2">
+                    <button type="button" onClick={() => toggleOfferInBudget(o)} className={`px-2.5 py-1 rounded text-xs font-medium ${o.include_in_budget !== false ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                      {o.include_in_budget !== false ? tx("U budžetu", "Included") : tx("Isključeno", "Excluded")}
                     </button>
                   </td>
                 </tr>

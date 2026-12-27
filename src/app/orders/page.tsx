@@ -3,6 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useLang } from '@/lib/i18n';
+import { CURRENCIES_TOP10 } from '@/lib/options';
 
 export default function OrdersPage() {
   const supabase = createClient();
@@ -98,7 +99,7 @@ export default function OrdersPage() {
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Valuta', 'Currency')}</label>
             <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="USD">USD</option><option value="EUR">EUR</option><option value="RMB">RMB</option>
+              {CURRENCIES_TOP10.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
           <div>
