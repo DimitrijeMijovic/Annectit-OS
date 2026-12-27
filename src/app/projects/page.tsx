@@ -13,7 +13,6 @@ interface Project {
   destination_country: string | null;
   incoterms: string | null;
   currency: string | null;
-  target_budget: number | null;
   current_gate: string | null;
   overall_rag: string | null;
 }
@@ -28,8 +27,6 @@ const emptyForm = {
   destination_country: 'United Kingdom',
   incoterms: 'DDP',
   currency: 'EUR',
-  target_budget: '',
-  budget_mode: 'MANUAL' as 'MANUAL' | 'FROM_OFFERS',
 };
 
 function previewCountryCode(val: string): string {
@@ -77,14 +74,6 @@ export default function ProjectsPage() {
     return map;
   }, [offers]);
 
-  const activeOfferStats = editingId ? (offerTotalsByProject[editingId] || { sum: 0, count: 0 }) : { sum: 0, count: 0 };
-  const effectiveBudget =
-    form.budget_mode === 'FROM_OFFERS'
-      ? Number(activeOfferStats.sum.toFixed(2))
-      : form.target_budget
-      ? Number(form.target_budget)
-      : null;
-
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const payload = {
@@ -92,7 +81,6 @@ export default function ProjectsPage() {
       destination_country: form.destination_country,
       incoterms: form.incoterms,
       currency: form.currency,
-      target_budget: effectiveBudget,
     };
 
     if (editingId) {
@@ -122,33 +110,15 @@ export default function ProjectsPage() {
       destination_country: p.destination_country || 'United Kingdom',
       incoterms: p.incoterms || 'DDP',
       currency: p.currency || 'EUR',
-      target_budget: p.target_budget !== null && p.target_budget !== undefined ? String(p.target_budget) : '',
-      budget_mode: 'MANUAL',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  async function syncBudgetFromOffers(p: Project) {
-    const stats = offerTotalsByProject[p.id];
-    if (!stats || stats.count === 0) {
-      setStatus(tx(`Projekat ${p.project_code} nema povezanih ponuda.`, `Project ${p.project_code} has no linked offers.`));
-      return;
-    }
-    const nextBudget = Number(stats.sum.toFixed(2));
-    const { error } = await supabase.from('projects').update({ target_budget: nextBudget }).eq('id', p.id);
-    if (error) { setStatus(`${tx('Greška', 'Error')}: ${error.message}`); return; }
-    setStatus(tx(`Budžet za ${p.project_code} ažuriran iz ponuda (${nextBudget.toLocaleString()} ${p.currency || 'EUR'}).`, `Budget for ${p.project_code} synced from offers (${nextBudget.toLocaleString()} ${p.currency || 'EUR'}).`));
-    loadProjects();
   }
 
   async function handleDelete(p: Project) {
     const ok = window.confirm(tx(`Obrisati projekat ${p.project_code} (${p.project_name})? Šifra se neće ponovo koristiti.`, `Delete project ${p.project_code} (${p.project_name})? The code will never be reused.`));
     if (!ok) return;
     const { error } = await supabase.from('projects').delete().eq('id', p.id);
-    if (error) {
-      setStatus(`${tx('Brisanje blokirano', 'Delete blocked')}: ${error.message}`);
-      return;
-    }
+    if (error) { setStatus(`${tx('Brisanje blokirano', 'Delete blocked')}:${error.message}`); return; }
     setStatus(tx(`Projekat ${p.project_code} obrisan.`, `Project ${p.project_code} deleted.`));
     loadProjects();
   }
@@ -195,25 +165,6 @@ export default function ProjectsPage() {
               {CURRENCIES_TOP10.map((cur) => <option key={cur} value={cur}>{cur}</option>)}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Način unosa budžeta', 'Budget Source')}</label>
-            <select value={form.budget_mode} onChange={(e) => setForm({ ...form, budget_mode: e.target.value as 'MANUAL' | 'FROM_OFFERS' })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="MANUAL">{tx('Ručni unos budžeta', 'Manual Budget Entry')}</option>
-              <option value="FROM_OFFERS">{tx('Generiši iz ponuda projekta (EX VAT)', 'Generate from Project Offers (EX VAT)')}</option>
-            </select>
-          </div>
-          <div className="md:col-span-3">
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              {form.budget_mode === 'FROM_OFFERS'
-                ? tx(`Ciljni budžet iz ponuda (${activeOfferStats.count} ponuda)`, `Target Budget from Offers (${activeOfferStats.count} offers)`)
-                : tx('Ciljni budžet (ručni unos)', 'Target Budget (Manual)')}
-            </label>
-            {form.budget_mode === 'FROM_OFFERS' ? (
-              <input readOnly value={`${activeOfferStats.sum.toLocaleString()} ${form.currency}`} className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 font-semibold text-emerald-700" />
-            ) : (
-              <input type="number" step="0.01" value={form.target_budget} onChange={(e) => setForm({ ...form, target_budget: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
-            )}
-          </div>
         </div>
         <div className="flex gap-2 justify-end">
           {editingId && (
@@ -234,7 +185,7 @@ export default function ProjectsPage() {
               <th className="px-4 py-3">{tx('Šifra', 'Code')}</th>
               <th className="px-4 py-3">{tx('Naziv', 'Name')}</th>
               <th className="px-4 py-3">{tx('Destinacija', 'Destination')}</th>
-              <th className="px-4 py-3">{tx('Budžet', 'Budget')}</th>
+              <th className="px-4 py-3">{tx('Budžet (iz ponuda · info)', 'Budget (from offers · info)')}</th>
               <th className="px-4 py-3">Gate</th>
               <th className="px-4 py-3">RAG</th>
               <th className="px-4 py-3 text-right">{tx('Akcije', 'Actions')}</th>
@@ -251,11 +202,13 @@ export default function ProjectsPage() {
                   <td className="px-4 py-3">{p.project_name}</td>
                   <td className="px-4 py-3">{p.destination_country || '-'}</td>
                   <td className="px-4 py-3">
-                    <div className="font-semibold">{p.target_budget !== null && p.target_budget !== undefined ? `${Number(p.target_budget).toLocaleString()} ${p.currency || 'EUR'}` : '-'}</div>
-                    {oStats && oStats.count > 0 && (
-                      <button type="button" onClick={() => syncBudgetFromOffers(p)} className="text-xs text-emerald-700 hover:underline">
-                        {tx(`Ponude (${oStats.count}): ${oStats.sum.toLocaleString()} → Primijeni`, `Offers (${oStats.count}): ${oStats.sum.toLocaleString()} → Apply`)}
-                      </button>
+                    {oStats && oStats.count > 0 ? (
+                      <div>
+                        <div className="font-semibold text-emerald-700">{oStats.sum.toLocaleString()} {p.currency || 'EUR'}</div>
+                        <div className="text-xs text-slate-500">{tx(`${oStats.count} ponuda (EX VAT)`, `${oStats.count} offer(s) (EX VAT)`)}</div>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">{tx('Čeka ponude', 'Awaiting offers')}</span>
                     )}
                   </td>
                   <td className="px-4 py-3 font-semibold">{p.current_gate || 'G0'}</td>
