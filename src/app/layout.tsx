@@ -1,15 +1,22 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import AppShell from '@/components/AppShell';
 
 export const metadata: Metadata = {
-  title: 'Annectit Procurement OS | Dubai, UAE',
-  description: 'Annectit Development FZCO — 3-Tier Procurement Control, Stage-Gate G0-G7, Strict RBAC & Loopia Mail OS',
+  title: 'Annectit Procurement OS v3.0',
+  description: 'Annectit Development FZCO – Dubai, UAE',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-[#F8FAFC] text-[#111827] antialiased">{children}</body>
+    <html lang="sr">
+      <body>
+        <AppShell>{children}</AppShell>
+      </body>
     </html>
   );
 }
