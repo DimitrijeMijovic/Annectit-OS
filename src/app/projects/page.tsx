@@ -144,25 +144,7 @@ export default function ProjectsPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Šifra projekta (automatski)', 'Project Code (Auto)')}</label>
-            <input readOnly value={codePreview} className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 font-mono text-slate-600" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Naziv projekta', 'Project Name')}</label>
-            <input required value={form.project_name} onChange={(e) => setForm({ ...form, project_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{tx('Destinacija (država)', 'Destination Country')}</label>
-            <select value={form.destination_country} onChange={(e) => setForm({ ...form, destination_country: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              {COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          <input
-            type="text"
-            readOnly
-            value={estimatedValueInput ? `${Number(estimatedValueInput).toLocaleString()} EUR` : 'Automatski iz čekiranih ponuda'}
-            title="Vrijednost se automatski povlači iz čekiranih ponuda"
-            className="border rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-600 cursor-not-allowed"
-          />
-          </div>
+</div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Incoterms (2020)</label>
             <select value={form.incoterms} onChange={(e) => setForm({ ...form, incoterms: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
@@ -175,6 +157,18 @@ export default function ProjectsPage() {
               {CURRENCIES_TOP10.map((cur) => <option key={cur} value={cur}>{cur}</option>)}
             </select>
           </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Vrijednost projekta (automatski)
+            </label>
+            <input
+              type="text"
+              readOnly
+              value={estimatedValueInput ? `${Number(estimatedValueInput).toLocaleString()} EUR` : 'Iz čekiranih ponuda'}
+              title="Vrijednost se automatski povlači iz čekiranih ponuda"
+              className="w-full border rounded-lg px-3 py-2 text-sm bg-slate-50 text-slate-600 cursor-not-allowed"
+            />
+          </div>
         </div>
         <div className="flex gap-2 justify-end">
           {editingId && (
@@ -182,8 +176,7 @@ export default function ProjectsPage() {
               {tx('Otkaži', 'Cancel')}
             </button>
           )}
-          <input type="number" step="0.01" value={estimatedValueInput} onChange={(e) => setEstimatedValueInput(e.target.value)} placeholder="Vrijednost projekta (EUR, opciono)" className="border rounded-lg px-3 py-2 text-sm" />
-          <button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">
+<button type="submit" className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">
             {editingId ? tx('Sačuvaj izmjene', 'Save Changes') : tx('+ Kreiraj projekat', '+ Create Project')}
           </button>
         </div>
